@@ -112,19 +112,26 @@ function Index() {
     return () => clearTimeout(id);
   }, [raster, isFinalFrame, engine, settings, sharp, runTrace]);
 
-  async function runAiVector() {
-    if (!raster || tracing) return;
-    setTracing(true);
+  const runAiVector = useCallback(async () => {
+    if (!raster || aiBusy) return;
+    setAiBusy(true);
+    const pending = toast.loading("Redrawing as vector with AI…");
     try {
       const out = await aiVectorize(raster, prompt.trim() || undefined);
       setResults((prev) => ({ ...prev, ai: out }));
-      toast.success("AI vector ready");
+      toast.success("AI vector ready", { id: pending });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "AI vectorize failed");
+      toast.error(err instanceof Error ? err.message : "AI vectorize failed", { id: pending });
     } finally {
-      setTracing(false);
+      setAiBusy(false);
     }
-  }
+  }, [raster, aiBusy, prompt]);
+
+  // Selecting the AI engine kicks off a redraw automatically when we have none yet.
+  useEffect(() => {
+    if (engine !== "ai" || !raster || !isFinalFrame || results.ai || aiBusy) return;
+    void runAiVector();
+  }, [engine, raster, isFinalFrame, results.ai, aiBusy, runAiVector]);
 
   /**
    * Traces with every non-AI engine, scores each result against the source
