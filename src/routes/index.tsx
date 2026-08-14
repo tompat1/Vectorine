@@ -67,6 +67,8 @@ function Index() {
   const [sharp, setSharp] = useState<SharpSettings>(defaultSharpSettings);
   const [presetId, setPresetId] = useState<string | null>("flat");
   const [engine, setEngine] = useState<Engine>("sharp");
+  const [autoPicking, setAutoPicking] = useState(false);
+  const [scores, setScores] = useState<Partial<Record<Engine, SvgScore>>>({});
   const traceToken = useRef(0);
 
   const svg = results[engine];
