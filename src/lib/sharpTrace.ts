@@ -399,10 +399,19 @@ function loopToPath(loop: Pt[], smooth: number): string {
     const l2 = Math.hypot(v2x, v2y);
     if (l1 === 0 || l2 === 0) return true;
     const cos = (v1x * v2x + v1y * v2y) / (l1 * l2);
-    return cos < 0.35; // >~70° turn stays a corner
+    return cos < 0.7; // >~45° turn stays a crisp corner
   };
 
   const t = 0.36 * Math.min(1, Math.max(0, smooth));
+  // clamp a control handle so long straight runs can't balloon past their segment
+  const handle = (from: Pt, dx: number, dy: number, seg: number): Pt => {
+    const len = Math.hypot(dx, dy);
+    if (len === 0) return { x: from.x, y: from.y };
+    const max = seg * 0.38;
+    const scale = Math.min(len, max) / len;
+    return { x: from.x + dx * scale, y: from.y + dy * scale };
+  };
+
   let d = `M${f(at(0).x)} ${f(at(0).y)}`;
   for (let i = 0; i < n; i++) {
     const p0 = at(i - 1);
@@ -413,14 +422,16 @@ function loopToPath(loop: Pt[], smooth: number): string {
       d += `L${f(p2.x)} ${f(p2.y)}`;
       continue;
     }
+    const seg = Math.hypot(p2.x - p1.x, p2.y - p1.y);
     const c1 = isCorner(i)
       ? { x: p1.x, y: p1.y }
-      : { x: p1.x + (p2.x - p0.x) * t, y: p1.y + (p2.y - p0.y) * t };
+      : handle(p1, (p2.x - p0.x) * t, (p2.y - p0.y) * t, seg);
     const c2 = isCorner(i + 1)
       ? { x: p2.x, y: p2.y }
-      : { x: p2.x - (p3.x - p1.x) * t, y: p2.y - (p3.y - p1.y) * t };
+      : handle(p2, -(p3.x - p1.x) * t, -(p3.y - p1.y) * t, seg);
     d += `C${f(c1.x)} ${f(c1.y)} ${f(c2.x)} ${f(c2.y)} ${f(p2.x)} ${f(p2.y)}`;
   }
+
   return d + "Z";
 }
 
