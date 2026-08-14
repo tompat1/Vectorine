@@ -400,14 +400,16 @@ const f = (n: number) => Math.round(n * 100) / 100;
 /**
  * Convert a closed polygon to a path, smoothing gentle vertices into cubic
  * beziers while keeping sharp corners crisp.
+ * `cornerStrength` 0..1 controls how aggressively corners are preserved.
  */
-function loopToPath(loop: Pt[], smooth: number): string {
+function loopToPath(loop: Pt[], smooth: number, cornerStrength: number): string {
   const pts = loop.slice(0, -1); // closed: drop repeated last point
   const n = pts.length;
   if (n < 3) return "";
   if (smooth <= 0.01) {
     return `M${pts.map((p) => `${f(p.x)} ${f(p.y)}`).join("L")}Z`;
   }
+  const cornerThreshold = 0.25 + 0.6 * Math.min(1, Math.max(0, cornerStrength)); // 0.25 -> 0.85
   const at = (i: number) => pts[((i % n) + n) % n]!;
   const isCorner = (i: number) => {
     const p = at(i);
@@ -421,7 +423,7 @@ function loopToPath(loop: Pt[], smooth: number): string {
     const l2 = Math.hypot(v2x, v2y);
     if (l1 === 0 || l2 === 0) return true;
     const cos = (v1x * v2x + v1y * v2y) / (l1 * l2);
-    return cos < 0.7; // >~45° turn stays a crisp corner
+    return cos < cornerThreshold; // smaller angle = corner
   };
 
   const t = 0.36 * Math.min(1, Math.max(0, smooth));
