@@ -219,11 +219,8 @@ function Index() {
             <img
               src="/vectorine_logo_dark.webp"
               alt="Vectorine"
-              className="h-9 w-auto object-contain transition-opacity hover:opacity-90"
+              className="h-14 sm:h-16 w-auto object-contain transition-opacity hover:opacity-90"
             />
-            <span className="hidden text-xs text-muted-foreground sm:inline-block border-l border-border/60 pl-3 py-1">
-              AI image → editable SVG
-            </span>
           </div>
           <div className="flex items-center gap-3">
             <span className="font-mono-token hidden text-xs text-muted-foreground sm:block">
@@ -410,11 +407,10 @@ function Index() {
                     type="button"
                     title={hint}
                     onClick={() => setEngine(id)}
-                    className={`rounded-md border px-2 py-2 text-xs transition-colors ${
-                      engine === id
-                        ? "border-primary bg-primary/10 text-primary"
-                        : "border-border text-muted-foreground hover:border-primary/60 hover:text-foreground"
-                    }`}
+                    className={`rounded-md border px-2 py-2 text-xs transition-colors ${engine === id
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "border-border text-muted-foreground hover:border-primary/60 hover:text-foreground"
+                      }`}
                   >
                     {label}
                   </button>
