@@ -118,7 +118,7 @@ function Index() {
   async function generate() {
     if (!prompt.trim() || generating) return;
     setGenerating(true);
-    setSvg("");
+    setResults({ sharp: "", ai: "", classic: "" });
     setRaster(null);
     setIsFinalFrame(false);
     setUploadName(null);
