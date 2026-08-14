@@ -65,6 +65,7 @@ function Index() {
 
   const [generating, setGenerating] = useState(false);
   const [tracing, setTracing] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
   const [results, setResults] = useState<Record<Engine, string>>({
     sharp: "",
     ai: "",
@@ -111,19 +112,26 @@ function Index() {
     return () => clearTimeout(id);
   }, [raster, isFinalFrame, engine, settings, sharp, runTrace]);
 
-  async function runAiVector() {
-    if (!raster || tracing) return;
-    setTracing(true);
+  const runAiVector = useCallback(async () => {
+    if (!raster || aiBusy) return;
+    setAiBusy(true);
+    const pending = toast.loading("Redrawing as vector with AI…");
     try {
       const out = await aiVectorize(raster, prompt.trim() || undefined);
       setResults((prev) => ({ ...prev, ai: out }));
-      toast.success("AI vector ready");
+      toast.success("AI vector ready", { id: pending });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "AI vectorize failed");
+      toast.error(err instanceof Error ? err.message : "AI vectorize failed", { id: pending });
     } finally {
-      setTracing(false);
+      setAiBusy(false);
     }
-  }
+  }, [raster, aiBusy, prompt]);
+
+  // Selecting the AI engine kicks off a redraw automatically when we have none yet.
+  useEffect(() => {
+    if (engine !== "ai" || !raster || !isFinalFrame || results.ai || aiBusy) return;
+    void runAiVector();
+  }, [engine, raster, isFinalFrame, results.ai, aiBusy, runAiVector]);
 
   /**
    * Traces with every non-AI engine, scores each result against the source
@@ -241,7 +249,11 @@ function Index() {
                   <TabsTrigger value="code">SVG code</TabsTrigger>
                 </TabsList>
                 <div className="flex items-center gap-2">
-                  {tracing && <span className="text-xs text-muted-foreground">tracing…</span>}
+                  {(tracing || aiBusy) && (
+                    <span className="text-xs text-muted-foreground">
+                      {aiBusy ? "AI redrawing…" : "tracing…"}
+                    </span>
+                  )}
                   <Button size="sm" variant="secondary" disabled={!svg} onClick={download}>
                     Download SVG
                   </Button>
@@ -257,7 +269,11 @@ function Index() {
                     />
                   ) : (
                     <p className="px-8 text-center text-sm text-muted-foreground">
-                      {generating ? "Generating your image…" : "Your traced vector appears here."}
+                      {generating
+                        ? "Generating your image…"
+                        : aiBusy
+                          ? "The AI illustrator is redrawing your image…"
+                          : "Your traced vector appears here."}
                     </p>
                   )}
                 </div>
@@ -271,7 +287,7 @@ function Index() {
                   }
                   results={results}
                   engine={engine}
-                  busy={tracing || autoPicking}
+                  busy={tracing || aiBusy || autoPicking}
                   onSelectEngine={setEngine}
                   scores={scores}
                   autoPicking={autoPicking}
@@ -430,10 +446,10 @@ function Index() {
                   </p>
                   <Button
                     className="w-full"
-                    onClick={runAiVector}
-                    disabled={!raster || !isFinalFrame || tracing}
+                    onClick={() => void runAiVector()}
+                    disabled={!raster || !isFinalFrame || aiBusy}
                   >
-                    {tracing ? "Redrawing…" : "Vectorize with AI"}
+                    {aiBusy ? "Redrawing…" : results.ai ? "Redraw with AI" : "Vectorize with AI"}
                   </Button>
                 </div>
               ) : engine === "sharp" ? (
