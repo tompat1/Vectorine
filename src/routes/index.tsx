@@ -77,6 +77,8 @@ function Index() {
     setSvg("");
     setRaster(null);
     setIsFinalFrame(false);
+    setUploadName(null);
+
     try {
       await streamImage("/api/generate-image", prompt.trim(), (dataUrl, isFinal) => {
         setRaster(dataUrl);
