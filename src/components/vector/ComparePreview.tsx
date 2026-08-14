@@ -142,6 +142,14 @@ export function ComparePreview({
           )}
         </Frame>
       )}
+
+      {scores[engine] && (
+        <p className="font-mono-token text-[11px] text-muted-foreground">
+          quality {(scores[engine]!.score * 100).toFixed(0)}% · fidelity{" "}
+          {(scores[engine]!.fidelity * 100).toFixed(1)}% · paths {scores[engine]!.paths} ·{" "}
+          {(scores[engine]!.bytes / 1024).toFixed(1)} KB
+        </p>
+      )}
     </div>
   );
 }
