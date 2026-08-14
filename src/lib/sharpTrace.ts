@@ -34,7 +34,7 @@ type RGB = [number, number, number];
 
 /* ------------------------------------------------------------------ raster */
 
-export async function loadImageData(dataUrl: string, working = 640): Promise<ImageData> {
+export async function loadImageData(dataUrl: string, working = 1024): Promise<ImageData> {
   const img = new Image();
   img.crossOrigin = "anonymous";
   await new Promise<void>((resolve, reject) => {
@@ -55,6 +55,7 @@ export async function loadImageData(dataUrl: string, working = 640): Promise<Ima
   ctx.drawImage(img, 0, 0, w, h);
   return ctx.getImageData(0, 0, w, h);
 }
+
 
 /* -------------------------------------------------------------- quantizing */
 
