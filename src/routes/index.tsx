@@ -216,13 +216,14 @@ function Index() {
       <header className="border-b border-border">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-6 py-5">
           <div className="flex items-center gap-3">
-            <span className="flex h-8 w-8 items-center justify-center rounded-md bg-primary font-display text-sm font-bold text-primary-foreground">
-              V
+            <img
+              src="/vectorine_logo_dark.webp"
+              alt="Vectorine"
+              className="h-10 w-auto object-contain transition-opacity hover:opacity-90"
+            />
+            <span className="hidden text-xs text-muted-foreground sm:inline-block border-l border-border/60 pl-3 py-1">
+              AI image → editable SVG
             </span>
-            <div>
-              <p className="text-sm font-semibold tracking-tight">Vectorine</p>
-              <p className="text-xs text-muted-foreground">AI image → editable SVG</p>
-            </div>
           </div>
           <div className="flex items-center gap-3">
             <span className="font-mono-token hidden text-xs text-muted-foreground sm:block">
