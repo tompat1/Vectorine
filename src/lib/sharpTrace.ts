@@ -365,6 +365,24 @@ function rdp(points: Pt[], eps: number): Pt[] {
   return [first, last];
 }
 
+/** RDP for a closed ring: split at the two extreme points so no endpoint is pinned wrongly. */
+function rdpClosed(pts: Pt[], eps: number): Pt[] {
+  const n = pts.length;
+  if (n < 6) return pts;
+  let far = 1;
+  let farD = -1;
+  for (let i = 1; i < n; i++) {
+    const d = Math.hypot(pts[i]!.x - pts[0]!.x, pts[i]!.y - pts[0]!.y);
+    if (d > farD) {
+      farD = d;
+      far = i;
+    }
+  }
+  const a = rdp(pts.slice(0, far + 1), eps);
+  const b = rdp([...pts.slice(far), pts[0]!], eps);
+  return [...a.slice(0, -1), ...b.slice(0, -1)];
+}
+
 function perpDist(p: Pt, a: Pt, b: Pt): number {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
@@ -602,9 +620,9 @@ export function sharpTrace(imageData: ImageData, s: SharpSettings): string {
       const dense = densify(loop);
       if (dense.length < 6) continue;
       const relaxed = relaxLoop(dense, cornerFlags(dense, 2.5 * res), relaxPasses);
-      const simple = rdp([...relaxed, relaxed[0]!], eps);
-      if (simple.length < 4) continue;
-      d += loopToPath(simple, s.smooth);
+      const simple = rdpClosed(relaxed, eps);
+      if (simple.length < 3) continue;
+      d += loopToPath([...simple, simple[0]!], s.smooth);
     }
     for (const idx of comp.pixels) member[idx] = 0;
     if (!d) continue;
