@@ -183,6 +183,7 @@ function Index() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <TabsList>
                   <TabsTrigger value="vector">Vector</TabsTrigger>
+                  <TabsTrigger value="compare">Compare</TabsTrigger>
                   <TabsTrigger value="raster">Source</TabsTrigger>
                   <TabsTrigger value="code">SVG code</TabsTrigger>
                 </TabsList>
