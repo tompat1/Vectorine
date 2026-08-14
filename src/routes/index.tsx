@@ -210,6 +210,21 @@ function Index() {
                 </div>
               </TabsContent>
 
+              <TabsContent value="compare" className="mt-4">
+                <ComparePreview
+                  raster={raster}
+                  rasterAlt={
+                    uploadName ? `Uploaded source image ${uploadName}` : "AI generated source image"
+                  }
+                  results={results}
+                  engine={engine}
+                  busy={tracing}
+                  onSelectEngine={setEngine}
+                />
+              </TabsContent>
+
+
+
               <TabsContent value="raster" className="mt-4">
                 <div className="checker flex aspect-square items-center justify-center overflow-hidden rounded-lg border border-border">
                   {raster ? (
