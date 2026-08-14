@@ -1,0 +1,473 @@
+/**
+ * Sharp trace engine — a from-scratch raster→vector tracer built for clean output on
+ * flat art, logos and AI images.
+ *
+ * Pipeline: k-means color quantization → majority despeckle → connected components →
+ * exact boundary extraction (crack following, holes included) → Douglas-Peucker
+ * simplification → corner-aware bezier smoothing.
+ *
+ * Unlike a per-pixel tracer this produces a handful of large, editable paths instead of
+ * thousands of speckle shapes.
+ */
+
+export type SharpSettings = {
+  colors: number; // palette size
+  detail: number; // simplification tolerance in px (lower = more detail)
+  smooth: number; // 0..1 curve smoothing amount
+  minArea: number; // drop shapes smaller than this many px
+  despeckle: number; // majority-filter passes
+  grayscale: boolean;
+  posterize: boolean; // snap palette to pure black/white steps
+};
+
+export const defaultSharpSettings: SharpSettings = {
+  colors: 8,
+  detail: 1.1,
+  smooth: 0.75,
+  minArea: 24,
+  despeckle: 2,
+  grayscale: false,
+  posterize: false,
+};
+
+type RGB = [number, number, number];
+
+/* ------------------------------------------------------------------ raster */
+
+export async function loadImageData(dataUrl: string, working = 640): Promise<ImageData> {
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+  await new Promise<void>((resolve, reject) => {
+    img.onload = () => resolve();
+    img.onerror = () => reject(new Error("Could not read that image"));
+    img.src = dataUrl;
+  });
+  const ratio = Math.min(1, working / Math.max(img.width, img.height));
+  const w = Math.max(1, Math.round(img.width * ratio));
+  const h = Math.max(1, Math.round(img.height * ratio));
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) throw new Error("Canvas is unavailable in this browser");
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, 0, 0, w, h);
+  return ctx.getImageData(0, 0, w, h);
+}
+
+/* -------------------------------------------------------------- quantizing */
+
+function samplePixels(data: Uint8ClampedArray, max = 20000): RGB[] {
+  const total = data.length / 4;
+  const step = Math.max(1, Math.floor(total / max));
+  const out: RGB[] = [];
+  for (let i = 0; i < total; i += step) {
+    const o = i * 4;
+    out.push([data[o]!, data[o + 1]!, data[o + 2]!]);
+  }
+  return out;
+}
+
+function kmeans(samples: RGB[], k: number, iterations = 10): RGB[] {
+  if (samples.length === 0) return [[0, 0, 0]];
+  // k-means++ style seeding, deterministic stride to stay stable between runs.
+  const centers: RGB[] = [samples[0]!];
+  while (centers.length < k) {
+    let best: RGB = samples[0]!;
+    let bestDist = -1;
+    for (let i = 0; i < samples.length; i += 7) {
+      const s = samples[i]!;
+      let d = Infinity;
+      for (const c of centers) d = Math.min(d, dist2(s, c));
+      if (d > bestDist) {
+        bestDist = d;
+        best = s;
+      }
+    }
+    if (bestDist <= 0) break;
+    centers.push(best);
+  }
+
+  for (let it = 0; it < iterations; it++) {
+    const sums = centers.map(() => [0, 0, 0, 0]);
+    for (const s of samples) {
+      let bi = 0;
+      let bd = Infinity;
+      for (let c = 0; c < centers.length; c++) {
+        const d = dist2(s, centers[c]!);
+        if (d < bd) {
+          bd = d;
+          bi = c;
+        }
+      }
+      const acc = sums[bi]!;
+      acc[0]! += s[0];
+      acc[1]! += s[1];
+      acc[2]! += s[2];
+      acc[3]! += 1;
+    }
+    for (let c = 0; c < centers.length; c++) {
+      const acc = sums[c]!;
+      if (acc[3]! > 0) {
+        centers[c] = [
+          Math.round(acc[0]! / acc[3]!),
+          Math.round(acc[1]! / acc[3]!),
+          Math.round(acc[2]! / acc[3]!),
+        ];
+      }
+    }
+  }
+  return centers;
+}
+
+function dist2(a: RGB, b: RGB): number {
+  const dr = a[0] - b[0];
+  const dg = a[1] - b[1];
+  const db = a[2] - b[2];
+  return dr * dr + dg * dg + db * db;
+}
+
+/* ------------------------------------------------------------ label passes */
+
+function majorityFilter(labels: Uint8Array, w: number, h: number, passes: number) {
+  for (let p = 0; p < passes; p++) {
+    const src = labels.slice();
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const counts = new Map<number, number>();
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (!dx && !dy) continue;
+            const nx = x + dx;
+            const ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+            const v = src[ny * w + nx]!;
+            counts.set(v, (counts.get(v) ?? 0) + 1);
+          }
+        }
+        let bestV = src[y * w + x]!;
+        let bestC = 0;
+        for (const [v, c] of counts) {
+          if (c > bestC) {
+            bestC = c;
+            bestV = v;
+          }
+        }
+        if (bestC >= 5) labels[y * w + x] = bestV;
+      }
+    }
+  }
+}
+
+/* -------------------------------------------------------------- boundaries */
+
+type Pt = { x: number; y: number };
+
+/**
+ * Extract every closed boundary loop of a binary mask by walking the "cracks"
+ * between inside and outside pixels. Outer loops and holes both come out closed.
+ */
+function maskContours(inside: (x: number, y: number) => boolean, w: number, h: number): Pt[][] {
+  // directed unit edges keyed by start point
+  const edges = new Map<string, Pt[]>();
+  const key = (x: number, y: number) => `${x},${y}`;
+  const push = (a: Pt, b: Pt) => {
+    const k = key(a.x, a.y);
+    const list = edges.get(k);
+    if (list) list.push(b);
+    else edges.set(k, [b]);
+  };
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (!inside(x, y)) continue;
+      if (!inside(x, y - 1)) push({ x, y }, { x: x + 1, y });
+      if (!inside(x + 1, y)) push({ x: x + 1, y }, { x: x + 1, y: y + 1 });
+      if (!inside(x, y + 1)) push({ x: x + 1, y: y + 1 }, { x, y: y + 1 });
+      if (!inside(x - 1, y)) push({ x, y: y + 1 }, { x, y });
+    }
+  }
+
+  const loops: Pt[][] = [];
+  for (const [startKey, targets] of edges) {
+    while (targets.length) {
+      const start = parseKey(startKey);
+      let current = targets.pop()!;
+      const loop: Pt[] = [start, current];
+      let guard = 0;
+      while (!(current.x === start.x && current.y === start.y) && guard++ < w * h * 4) {
+        const next = edges.get(key(current.x, current.y));
+        if (!next || next.length === 0) break;
+        const step = next.pop()!;
+        current = step;
+        loop.push(step);
+      }
+      if (loop.length > 3) loops.push(dedupeCollinear(loop));
+    }
+  }
+  return loops;
+}
+
+function parseKey(k: string): Pt {
+  const [x, y] = k.split(",");
+  return { x: Number(x), y: Number(y) };
+}
+
+function dedupeCollinear(pts: Pt[]): Pt[] {
+  const out: Pt[] = [];
+  for (const p of pts) {
+    const n = out.length;
+    if (n >= 2) {
+      const a = out[n - 2]!;
+      const b = out[n - 1]!;
+      const cross = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+      if (cross === 0) {
+        out[n - 1] = p;
+        continue;
+      }
+    }
+    out.push(p);
+  }
+  return out;
+}
+
+/* ------------------------------------------------- simplify + curve fitting */
+
+function rdp(points: Pt[], eps: number): Pt[] {
+  if (points.length < 3) return points;
+  let index = -1;
+  let maxDist = 0;
+  const first = points[0]!;
+  const last = points[points.length - 1]!;
+  for (let i = 1; i < points.length - 1; i++) {
+    const d = perpDist(points[i]!, first, last);
+    if (d > maxDist) {
+      maxDist = d;
+      index = i;
+    }
+  }
+  if (maxDist > eps && index > 0) {
+    const left = rdp(points.slice(0, index + 1), eps);
+    const right = rdp(points.slice(index), eps);
+    return [...left.slice(0, -1), ...right];
+  }
+  return [first, last];
+}
+
+function perpDist(p: Pt, a: Pt, b: Pt): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy);
+  if (len === 0) return Math.hypot(p.x - a.x, p.y - a.y);
+  return Math.abs((p.x - a.x) * dy - (p.y - a.y) * dx) / len;
+}
+
+const f = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * Convert a closed polygon to a path, smoothing gentle vertices into cubic
+ * beziers while keeping sharp corners crisp.
+ */
+function loopToPath(loop: Pt[], smooth: number): string {
+  const pts = loop.slice(0, -1); // closed: drop repeated last point
+  const n = pts.length;
+  if (n < 3) return "";
+  if (smooth <= 0.01) {
+    return `M${pts.map((p) => `${f(p.x)} ${f(p.y)}`).join("L")}Z`;
+  }
+  const at = (i: number) => pts[((i % n) + n) % n]!;
+  const isCorner = (i: number) => {
+    const p = at(i);
+    const a = at(i - 1);
+    const b = at(i + 1);
+    const v1x = p.x - a.x;
+    const v1y = p.y - a.y;
+    const v2x = b.x - p.x;
+    const v2y = b.y - p.y;
+    const l1 = Math.hypot(v1x, v1y);
+    const l2 = Math.hypot(v2x, v2y);
+    if (l1 === 0 || l2 === 0) return true;
+    const cos = (v1x * v2x + v1y * v2y) / (l1 * l2);
+    return cos < 0.35; // >~70° turn stays a corner
+  };
+
+  const t = 0.36 * Math.min(1, Math.max(0, smooth));
+  let d = `M${f(at(0).x)} ${f(at(0).y)}`;
+  for (let i = 0; i < n; i++) {
+    const p0 = at(i - 1);
+    const p1 = at(i);
+    const p2 = at(i + 1);
+    const p3 = at(i + 2);
+    if (isCorner(i) && isCorner(i + 1)) {
+      d += `L${f(p2.x)} ${f(p2.y)}`;
+      continue;
+    }
+    const c1 = isCorner(i)
+      ? { x: p1.x, y: p1.y }
+      : { x: p1.x + (p2.x - p0.x) * t, y: p1.y + (p2.y - p0.y) * t };
+    const c2 = isCorner(i + 1)
+      ? { x: p2.x, y: p2.y }
+      : { x: p2.x - (p3.x - p1.x) * t, y: p2.y - (p3.y - p1.y) * t };
+    d += `C${f(c1.x)} ${f(c1.y)} ${f(c2.x)} ${f(c2.y)} ${f(p2.x)} ${f(p2.y)}`;
+  }
+  return d + "Z";
+}
+
+/* ------------------------------------------------------------------- public */
+
+export function sharpTrace(imageData: ImageData, s: SharpSettings): string {
+  const { width: w, height: h, data } = imageData;
+
+  if (s.grayscale || s.posterize) {
+    for (let i = 0; i < data.length; i += 4) {
+      let g = 0.299 * data[i]! + 0.587 * data[i + 1]! + 0.114 * data[i + 2]!;
+      if (s.posterize) g = g > 128 ? 255 : 0;
+      data[i] = g;
+      data[i + 1] = g;
+      data[i + 2] = g;
+    }
+  }
+
+  const k = Math.max(2, Math.min(32, Math.round(s.colors)));
+  const palette = s.posterize
+    ? ([
+        [0, 0, 0],
+        [255, 255, 255],
+      ] as RGB[])
+    : kmeans(samplePixels(data), k);
+
+  const labels = new Uint8Array(w * h);
+  for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+    const px: RGB = [data[i]!, data[i + 1]!, data[i + 2]!];
+    let bi = 0;
+    let bd = Infinity;
+    for (let c = 0; c < palette.length; c++) {
+      const d = dist2(px, palette[c]!);
+      if (d < bd) {
+        bd = d;
+        bi = c;
+      }
+    }
+    labels[p] = bi;
+  }
+
+  majorityFilter(labels, w, h, Math.max(0, Math.round(s.despeckle)));
+
+  // connected components per label (4-connectivity)
+  type Comp = { label: number; pixels: Int32Array; area: number };
+  const comps: Comp[] = [];
+  const seen = new Uint8Array(w * h);
+  const stack: number[] = [];
+  for (let start = 0; start < labels.length; start++) {
+    if (seen[start]) continue;
+    const label = labels[start]!;
+    const collected: number[] = [];
+    stack.length = 0;
+    stack.push(start);
+    seen[start] = 1;
+    while (stack.length) {
+      const idx = stack.pop()!;
+      collected.push(idx);
+      const x = idx % w;
+      const y = (idx - x) / w;
+      const neigh = [
+        x > 0 ? idx - 1 : -1,
+        x < w - 1 ? idx + 1 : -1,
+        y > 0 ? idx - w : -1,
+        y < h - 1 ? idx + w : -1,
+      ];
+      for (const nb of neigh) {
+        if (nb < 0 || seen[nb] || labels[nb] !== label) continue;
+        seen[nb] = 1;
+        stack.push(nb);
+      }
+    }
+    comps.push({ label, pixels: Int32Array.from(collected), area: collected.length });
+  }
+
+  const minArea = Math.max(1, Math.round(s.minArea));
+  const kept = comps.filter((c) => c.area >= minArea).sort((a, b) => b.area - a.area);
+
+  const eps = Math.max(0.05, s.detail);
+  const paths: string[] = [];
+  const member = new Uint8Array(w * h);
+
+  for (const comp of kept) {
+    for (const idx of comp.pixels) member[idx] = 1;
+    const inside = (x: number, y: number) =>
+      x >= 0 && y >= 0 && x < w && y < h && member[y * w + x] === 1;
+    const loops = maskContours(inside, w, h);
+    let d = "";
+    for (const loop of loops) {
+      const simple = rdp(loop, eps);
+      if (simple.length < 4) continue;
+      d += loopToPath([...simple, simple[0]!], s.smooth);
+    }
+    for (const idx of comp.pixels) member[idx] = 0;
+    if (!d) continue;
+    const [r, g, b] = palette[comp.label] ?? [0, 0, 0];
+    paths.push(`<path fill="${rgbHex(r, g, b)}" fill-rule="evenodd" d="${d}"/>`);
+  }
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" shape-rendering="geometricPrecision">${paths.join("")}</svg>`;
+}
+
+function rgbHex(r: number, g: number, b: number): string {
+  const hx = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
+  return `#${hx(r)}${hx(g)}${hx(b)}`;
+}
+
+export async function sharpTraceDataUrl(dataUrl: string, s: SharpSettings): Promise<string> {
+  const imageData = await loadImageData(dataUrl);
+  return sharpTrace(imageData, s);
+}
+
+export type SharpPreset = { id: string; label: string; hint: string; settings: SharpSettings };
+
+export const sharpPresets: SharpPreset[] = [
+  {
+    id: "flat",
+    label: "Flat color",
+    hint: "Logos, icons, flat illustration",
+    settings: { ...defaultSharpSettings },
+  },
+  {
+    id: "bw",
+    label: "Black & white",
+    hint: "Two-tone silhouette, crisp edges",
+    settings: { ...defaultSharpSettings, colors: 2, posterize: true, minArea: 40, detail: 1 },
+  },
+  {
+    id: "lineart",
+    label: "Line art",
+    hint: "Keeps thin strokes and outlines",
+    settings: {
+      ...defaultSharpSettings,
+      colors: 2,
+      posterize: true,
+      detail: 0.5,
+      smooth: 0.55,
+      minArea: 8,
+      despeckle: 1,
+    },
+  },
+  {
+    id: "grayscale",
+    label: "Grayscale",
+    hint: "Tonal shading, no color",
+    settings: { ...defaultSharpSettings, colors: 6, grayscale: true },
+  },
+  {
+    id: "poster",
+    label: "Poster",
+    hint: "Bold chunky shapes, few colors",
+    settings: { ...defaultSharpSettings, colors: 4, minArea: 90, detail: 1.8, despeckle: 3 },
+  },
+  {
+    id: "detailed",
+    label: "Detailed",
+    hint: "Rich palette, keeps small shapes",
+    settings: { ...defaultSharpSettings, colors: 16, detail: 0.7, minArea: 10, despeckle: 1 },
+  },
+];
