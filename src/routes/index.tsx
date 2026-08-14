@@ -57,12 +57,22 @@ function Index() {
 
   const [generating, setGenerating] = useState(false);
   const [tracing, setTracing] = useState(false);
-  const [svg, setSvg] = useState<string>("");
+  const [results, setResults] = useState<Record<Engine, string>>({
+    sharp: "",
+    ai: "",
+    classic: "",
+  });
   const [settings, setSettings] = useState<TraceSettings>(defaultTraceSettings);
   const [sharp, setSharp] = useState<SharpSettings>(defaultSharpSettings);
   const [presetId, setPresetId] = useState<string | null>("flat");
   const [engine, setEngine] = useState<Engine>("sharp");
   const traceToken = useRef(0);
+
+  const svg = results[engine];
+  const setSvg = useCallback(
+    (value: string) => setResults((prev) => ({ ...prev, [engine]: value })),
+    [engine],
+  );
 
   const runTrace = useCallback(
     async (source: string, mode: Engine, classic: TraceSettings, sharpCfg: SharpSettings) => {
@@ -74,7 +84,7 @@ function Index() {
           mode === "sharp"
             ? await sharpTraceDataUrl(source, sharpCfg)
             : await traceToSvg(source, classic);
-        if (token === traceToken.current) setSvg(out);
+        if (token === traceToken.current) setResults((prev) => ({ ...prev, [mode]: out }));
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Tracing failed");
       } finally {
@@ -96,7 +106,7 @@ function Index() {
     setTracing(true);
     try {
       const out = await aiVectorize(raster, prompt.trim() || undefined);
-      setSvg(out);
+      setResults((prev) => ({ ...prev, ai: out }));
       toast.success("AI vector ready");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "AI vectorize failed");
