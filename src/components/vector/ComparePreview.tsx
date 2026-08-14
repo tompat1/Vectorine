@@ -60,24 +60,45 @@ export function ComparePreview({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5">
-          {(Object.keys(ENGINE_LABELS) as CompareEngine[]).map((id) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => onSelectEngine(id)}
-              className={`rounded-md border px-2.5 py-1 text-xs transition-colors ${
-                engine === id
-                  ? "border-primary bg-primary/10 text-primary"
-                  : "border-border text-muted-foreground hover:border-primary/60 hover:text-foreground"
-              }`}
-            >
-              {ENGINE_LABELS[id]}
-              {results[id] ? "" : " ·"}
-            </button>
-          ))}
+          {(Object.keys(ENGINE_LABELS) as CompareEngine[]).map((id) => {
+            const s = scores[id];
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => onSelectEngine(id)}
+                className={`rounded-md border px-2.5 py-1 text-xs transition-colors ${
+                  engine === id
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-border text-muted-foreground hover:border-primary/60 hover:text-foreground"
+                }`}
+              >
+                {ENGINE_LABELS[id]}
+                {s ? (
+                  <span className="font-mono-token ml-1.5 opacity-70">
+                    {(s.score * 100).toFixed(0)}
+                  </span>
+                ) : results[id] ? (
+                  ""
+                ) : (
+                  " ·"
+                )}
+              </button>
+            );
+          })}
         </div>
         <div className="flex items-center gap-2">
-          {busy && <span className="text-xs text-muted-foreground">tracing…</span>}
+          {busy && <span className="text-xs text-muted-foreground">working…</span>}
+          {onAutoPick && (
+            <button
+              type="button"
+              onClick={onAutoPick}
+              disabled={!canAutoPick || autoPicking}
+              className="rounded-md border border-primary/60 bg-primary/10 px-2.5 py-1 text-xs text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
+            >
+              {autoPicking ? "Scoring…" : "Auto-pick best"}
+            </button>
+          )}
           <button
             type="button"
             onClick={() =>
