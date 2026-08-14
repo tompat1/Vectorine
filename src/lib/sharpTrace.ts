@@ -668,7 +668,7 @@ export const sharpPresets: SharpPreset[] = [
     id: "bw",
     label: "Black & white",
     hint: "Two-tone silhouette, crisp edges",
-    settings: { ...defaultSharpSettings, colors: 2, posterize: true, minArea: 40, detail: 0.8, smooth: 0.85 },
+    settings: { ...defaultSharpSettings, colors: 2, posterize: true, minArea: 40, detail: 0.8, smooth: 0.85, corners: 0.85 },
   },
   {
     id: "lineart",
@@ -680,6 +680,7 @@ export const sharpPresets: SharpPreset[] = [
       posterize: true,
       detail: 0.4,
       smooth: 0.7,
+      corners: 0.9,
       minArea: 6,
       despeckle: 0,
     },
@@ -694,12 +695,12 @@ export const sharpPresets: SharpPreset[] = [
     id: "poster",
     label: "Poster",
     hint: "Bold chunky shapes, few colors",
-    settings: { ...defaultSharpSettings, colors: 4, minArea: 90, detail: 1.8, despeckle: 3 },
+    settings: { ...defaultSharpSettings, colors: 4, minArea: 90, detail: 1.8, despeckle: 3, corners: 0.5 },
   },
   {
     id: "detailed",
     label: "Detailed",
     hint: "Rich palette, keeps small shapes",
-    settings: { ...defaultSharpSettings, colors: 16, detail: 0.55, minArea: 12, despeckle: 1 },
+    settings: { ...defaultSharpSettings, colors: 16, detail: 0.55, minArea: 12, despeckle: 1, corners: 0.75 },
   },
 ];
