@@ -14,6 +14,7 @@ export type SharpSettings = {
   colors: number; // palette size
   detail: number; // simplification tolerance in px (lower = more detail)
   smooth: number; // 0..1 curve smoothing amount
+  corners: number; // 0..1 corner preservation strength (0 = smoother, 1 = crisper corners)
   minArea: number; // drop shapes smaller than this many px
   despeckle: number; // majority-filter passes
   grayscale: boolean;
@@ -24,6 +25,7 @@ export const defaultSharpSettings: SharpSettings = {
   colors: 8,
   detail: 0.9,
   smooth: 0.8,
+  corners: 0.65,
   minArea: 28,
   despeckle: 2,
   grayscale: false,
@@ -270,8 +272,10 @@ function otsu(data: Uint8ClampedArray): number {
 /**
  * Corner flags computed over arc length, so a 45° pixel staircase reads as a
  * straight run while a real corner (letterforms, logo joints) is preserved.
+ * `strength` 0..1: lower keeps only sharp corners, higher flags more angles as corners.
  */
-function cornerFlags(pts: Pt[], span = 3, cosLimit = 0.55): boolean[] {
+function cornerFlags(pts: Pt[], strength: number, span = 3): boolean[] {
+  const cosLimit = 0.35 + 0.45 * Math.min(1, Math.max(0, strength)); // 0.35 -> 0.80
   const n = pts.length;
   const at = (i: number) => pts[((i % n) + n) % n]!;
   const ahead = (i: number, dir: number) => {
@@ -396,14 +400,16 @@ const f = (n: number) => Math.round(n * 100) / 100;
 /**
  * Convert a closed polygon to a path, smoothing gentle vertices into cubic
  * beziers while keeping sharp corners crisp.
+ * `cornerStrength` 0..1 controls how aggressively corners are preserved.
  */
-function loopToPath(loop: Pt[], smooth: number): string {
+function loopToPath(loop: Pt[], smooth: number, cornerStrength: number): string {
   const pts = loop.slice(0, -1); // closed: drop repeated last point
   const n = pts.length;
   if (n < 3) return "";
   if (smooth <= 0.01) {
     return `M${pts.map((p) => `${f(p.x)} ${f(p.y)}`).join("L")}Z`;
   }
+  const cornerThreshold = 0.25 + 0.6 * Math.min(1, Math.max(0, cornerStrength)); // 0.25 -> 0.85
   const at = (i: number) => pts[((i % n) + n) % n]!;
   const isCorner = (i: number) => {
     const p = at(i);
@@ -417,7 +423,7 @@ function loopToPath(loop: Pt[], smooth: number): string {
     const l2 = Math.hypot(v2x, v2y);
     if (l1 === 0 || l2 === 0) return true;
     const cos = (v1x * v2x + v1y * v2y) / (l1 * l2);
-    return cos < 0.7; // >~45° turn stays a crisp corner
+    return cos < cornerThreshold; // smaller angle = corner
   };
 
   const t = 0.36 * Math.min(1, Math.max(0, smooth));
@@ -619,10 +625,10 @@ export function sharpTrace(imageData: ImageData, s: SharpSettings): string {
     for (const loop of loops) {
       const dense = densify(loop);
       if (dense.length < 6) continue;
-      const relaxed = relaxLoop(dense, cornerFlags(dense, 2.5 * res), relaxPasses);
+      const relaxed = relaxLoop(dense, cornerFlags(dense, s.corners, 2.5 * res), relaxPasses);
       const simple = rdpClosed(relaxed, eps);
       if (simple.length < 3) continue;
-      d += loopToPath([...simple, simple[0]!], s.smooth);
+      d += loopToPath([...simple, simple[0]!], s.smooth, s.corners);
     }
     for (const idx of comp.pixels) member[idx] = 0;
     if (!d) continue;
@@ -662,7 +668,7 @@ export const sharpPresets: SharpPreset[] = [
     id: "bw",
     label: "Black & white",
     hint: "Two-tone silhouette, crisp edges",
-    settings: { ...defaultSharpSettings, colors: 2, posterize: true, minArea: 40, detail: 0.8, smooth: 0.85 },
+    settings: { ...defaultSharpSettings, colors: 2, posterize: true, minArea: 40, detail: 0.8, smooth: 0.85, corners: 0.85 },
   },
   {
     id: "lineart",
@@ -674,6 +680,7 @@ export const sharpPresets: SharpPreset[] = [
       posterize: true,
       detail: 0.4,
       smooth: 0.7,
+      corners: 0.9,
       minArea: 6,
       despeckle: 0,
     },
@@ -688,12 +695,12 @@ export const sharpPresets: SharpPreset[] = [
     id: "poster",
     label: "Poster",
     hint: "Bold chunky shapes, few colors",
-    settings: { ...defaultSharpSettings, colors: 4, minArea: 90, detail: 1.8, despeckle: 3 },
+    settings: { ...defaultSharpSettings, colors: 4, minArea: 90, detail: 1.8, despeckle: 3, corners: 0.5 },
   },
   {
     id: "detailed",
     label: "Detailed",
     hint: "Rich palette, keeps small shapes",
-    settings: { ...defaultSharpSettings, colors: 16, detail: 0.55, minArea: 12, despeckle: 1 },
+    settings: { ...defaultSharpSettings, colors: 16, detail: 0.55, minArea: 12, despeckle: 1, corners: 0.75 },
   },
 ];
