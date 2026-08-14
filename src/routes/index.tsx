@@ -271,9 +271,14 @@ function Index() {
                   }
                   results={results}
                   engine={engine}
-                  busy={tracing}
+                  busy={tracing || autoPicking}
                   onSelectEngine={setEngine}
+                  scores={scores}
+                  autoPicking={autoPicking}
+                  onAutoPick={autoPick}
+                  canAutoPick={Boolean(raster && isFinalFrame)}
                 />
+
               </TabsContent>
 
 
