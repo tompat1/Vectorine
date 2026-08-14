@@ -9,8 +9,17 @@ import { TraceControls } from "@/components/vector/TraceControls";
 import { TracePresets } from "@/components/vector/TracePresets";
 import { UploadPanel } from "@/components/vector/UploadPanel";
 
+import { SharpControls, SharpPresetPicker } from "@/components/vector/SharpControls";
 import { streamImage } from "@/lib/streamImage";
+import { aiVectorize } from "@/lib/aiVectorize";
+import {
+  defaultSharpSettings,
+  sharpTraceDataUrl,
+  type SharpSettings,
+} from "@/lib/sharpTrace";
 import { defaultTraceSettings, traceToSvg, type TraceSettings } from "@/lib/vectorize";
+
+type Engine = "sharp" | "ai" | "classic";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -50,28 +59,51 @@ function Index() {
   const [tracing, setTracing] = useState(false);
   const [svg, setSvg] = useState<string>("");
   const [settings, setSettings] = useState<TraceSettings>(defaultTraceSettings);
+  const [sharp, setSharp] = useState<SharpSettings>(defaultSharpSettings);
   const [presetId, setPresetId] = useState<string | null>("flat");
+  const [engine, setEngine] = useState<Engine>("sharp");
   const traceToken = useRef(0);
 
-  const runTrace = useCallback(async (source: string, next: TraceSettings) => {
-    const token = ++traceToken.current;
-    setTracing(true);
-    try {
-      const out = await traceToSvg(source, next);
-      if (token === traceToken.current) setSvg(out);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Tracing failed");
-    } finally {
-      if (token === traceToken.current) setTracing(false);
-    }
-  }, []);
+  const runTrace = useCallback(
+    async (source: string, mode: Engine, classic: TraceSettings, sharpCfg: SharpSettings) => {
+      if (mode === "ai") return;
+      const token = ++traceToken.current;
+      setTracing(true);
+      try {
+        const out =
+          mode === "sharp"
+            ? await sharpTraceDataUrl(source, sharpCfg)
+            : await traceToSvg(source, classic);
+        if (token === traceToken.current) setSvg(out);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Tracing failed");
+      } finally {
+        if (token === traceToken.current) setTracing(false);
+      }
+    },
+    [],
+  );
 
-  // Re-trace whenever the final image or the settings change.
+  // Re-trace whenever the final image, engine or the settings change.
   useEffect(() => {
     if (!raster || !isFinalFrame) return;
-    const id = setTimeout(() => void runTrace(raster, settings), 180);
+    const id = setTimeout(() => void runTrace(raster, engine, settings, sharp), 180);
     return () => clearTimeout(id);
-  }, [raster, isFinalFrame, settings, runTrace]);
+  }, [raster, isFinalFrame, engine, settings, sharp, runTrace]);
+
+  async function runAiVector() {
+    if (!raster || tracing) return;
+    setTracing(true);
+    try {
+      const out = await aiVectorize(raster, prompt.trim() || undefined);
+      setSvg(out);
+      toast.success("AI vector ready");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "AI vectorize failed");
+    } finally {
+      setTracing(false);
+    }
+  }
 
   async function generate() {
     if (!prompt.trim() || generating) return;
@@ -246,11 +278,12 @@ function Index() {
 
 
             <section className="panel p-5">
-              <div className="mb-4 flex items-center justify-between">
-                <h2 className="text-sm font-semibold">Trace settings</h2>
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-sm font-semibold">Engine</h2>
                 <button
                   onClick={() => {
                     setSettings(defaultTraceSettings);
+                    setSharp(defaultSharpSettings);
                     setPresetId("flat");
                   }}
                   className="text-xs text-muted-foreground transition-colors hover:text-primary"
@@ -258,24 +291,84 @@ function Index() {
                   Reset
                 </button>
               </div>
-              <div className="mb-5">
-                <TracePresets
-                  activeId={presetId}
-                  disabled={!raster || !isFinalFrame}
-                  onSelect={(id, next) => {
-                    setPresetId(id);
-                    setSettings(next);
-                  }}
-                />
+
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    ["sharp", "Sharp trace", "Curve tracer built for clean flat shapes"],
+                    ["ai", "AI vector", "A model redraws the image as hand-made SVG"],
+                    ["classic", "Classic", "Original pixel tracer"],
+                  ] as [Engine, string, string][]
+                ).map(([id, label, hint]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    title={hint}
+                    onClick={() => setEngine(id)}
+                    className={`rounded-md border px-2 py-2 text-xs transition-colors ${
+                      engine === id
+                        ? "border-primary bg-primary/10 text-primary"
+                        : "border-border text-muted-foreground hover:border-primary/60 hover:text-foreground"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
-              <TraceControls
-                settings={settings}
-                onChange={(next) => {
-                  setPresetId(null);
-                  setSettings(next);
-                }}
-                disabled={!raster || !isFinalFrame}
-              />
+
+              {engine === "ai" ? (
+                <div className="mt-4 space-y-3">
+                  <p className="text-xs text-muted-foreground">
+                    Sends the source image to an AI illustrator that redraws it with a handful of
+                    smooth, editable shapes — best for logos, icons and simple scenes.
+                  </p>
+                  <Button
+                    className="w-full"
+                    onClick={runAiVector}
+                    disabled={!raster || !isFinalFrame || tracing}
+                  >
+                    {tracing ? "Redrawing…" : "Vectorize with AI"}
+                  </Button>
+                </div>
+              ) : engine === "sharp" ? (
+                <div className="mt-5 space-y-5">
+                  <SharpPresetPicker
+                    activeId={presetId}
+                    disabled={!raster || !isFinalFrame}
+                    onSelect={(id, next) => {
+                      setPresetId(id);
+                      setSharp(next);
+                    }}
+                  />
+                  <SharpControls
+                    settings={sharp}
+                    disabled={!raster || !isFinalFrame}
+                    onChange={(next) => {
+                      setPresetId(null);
+                      setSharp(next);
+                    }}
+                  />
+                </div>
+              ) : (
+                <div className="mt-5 space-y-5">
+                  <TracePresets
+                    activeId={presetId}
+                    disabled={!raster || !isFinalFrame}
+                    onSelect={(id, next) => {
+                      setPresetId(id);
+                      setSettings(next);
+                    }}
+                  />
+                  <TraceControls
+                    settings={settings}
+                    onChange={(next) => {
+                      setPresetId(null);
+                      setSettings(next);
+                    }}
+                    disabled={!raster || !isFinalFrame}
+                  />
+                </div>
+              )}
             </section>
 
           </aside>
