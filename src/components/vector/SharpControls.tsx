@@ -118,6 +118,15 @@ export function SharpControls({
         onChange={(v) => set("smooth", v)}
       />
       <Row
+        label="Corners"
+        value={settings.corners}
+        min={0}
+        max={1}
+        step={0.05}
+        disabled={!!disabled}
+        onChange={(v) => set("corners", v)}
+      />
+      <Row
         label="Min shape size"
         value={settings.minArea}
         min={1}
