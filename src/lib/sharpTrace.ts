@@ -272,8 +272,10 @@ function otsu(data: Uint8ClampedArray): number {
 /**
  * Corner flags computed over arc length, so a 45° pixel staircase reads as a
  * straight run while a real corner (letterforms, logo joints) is preserved.
+ * `strength` 0..1: lower keeps only sharp corners, higher flags more angles as corners.
  */
-function cornerFlags(pts: Pt[], span = 3, cosLimit = 0.55): boolean[] {
+function cornerFlags(pts: Pt[], strength: number, span = 3): boolean[] {
+  const cosLimit = 0.35 + 0.45 * Math.min(1, Math.max(0, strength)); // 0.35 -> 0.80
   const n = pts.length;
   const at = (i: number) => pts[((i % n) + n) % n]!;
   const ahead = (i: number, dir: number) => {
