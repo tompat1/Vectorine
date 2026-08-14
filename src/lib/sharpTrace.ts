@@ -22,9 +22,9 @@ export type SharpSettings = {
 
 export const defaultSharpSettings: SharpSettings = {
   colors: 8,
-  detail: 1.1,
-  smooth: 0.75,
-  minArea: 24,
+  detail: 0.9,
+  smooth: 0.8,
+  minArea: 28,
   despeckle: 2,
   grayscale: false,
   posterize: false,
@@ -34,7 +34,7 @@ type RGB = [number, number, number];
 
 /* ------------------------------------------------------------------ raster */
 
-export async function loadImageData(dataUrl: string, working = 640): Promise<ImageData> {
+export async function loadImageData(dataUrl: string, working = 1024): Promise<ImageData> {
   const img = new Image();
   img.crossOrigin = "anonymous";
   await new Promise<void>((resolve, reject) => {
@@ -55,6 +55,7 @@ export async function loadImageData(dataUrl: string, working = 640): Promise<Ima
   ctx.drawImage(img, 0, 0, w, h);
   return ctx.getImageData(0, 0, w, h);
 }
+
 
 /* -------------------------------------------------------------- quantizing */
 
@@ -232,7 +233,116 @@ function dedupeCollinear(pts: Pt[]): Pt[] {
   return out;
 }
 
+/* --------------------------------------------- staircase removal + corners */
+
+/** Otsu threshold on a luminance histogram — beats a fixed 128 cut for line art. */
+function otsu(data: Uint8ClampedArray): number {
+  const hist = new Array(256).fill(0) as number[];
+  let total = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const g = Math.round(0.299 * data[i]! + 0.587 * data[i + 1]! + 0.114 * data[i + 2]!);
+    hist[g]!++;
+    total++;
+  }
+  let sum = 0;
+  for (let t = 0; t < 256; t++) sum += t * hist[t]!;
+  let sumB = 0;
+  let wB = 0;
+  let best = 0;
+  let bestVar = -1;
+  for (let t = 0; t < 256; t++) {
+    wB += hist[t]!;
+    if (wB === 0) continue;
+    const wF = total - wB;
+    if (wF === 0) break;
+    sumB += t * hist[t]!;
+    const mB = sumB / wB;
+    const mF = (sum - sumB) / wF;
+    const between = wB * wF * (mB - mF) * (mB - mF);
+    if (between > bestVar) {
+      bestVar = between;
+      best = t;
+    }
+  }
+  return best;
+}
+
+/**
+ * Corner flags computed over arc length, so a 45° pixel staircase reads as a
+ * straight run while a real corner (letterforms, logo joints) is preserved.
+ */
+function cornerFlags(pts: Pt[], span = 3, cosLimit = 0.55): boolean[] {
+  const n = pts.length;
+  const at = (i: number) => pts[((i % n) + n) % n]!;
+  const ahead = (i: number, dir: number) => {
+    let acc = 0;
+    let j = i;
+    while (acc < span) {
+      const a = at(j);
+      const b = at(j + dir);
+      acc += Math.hypot(b.x - a.x, b.y - a.y);
+      j += dir;
+      if (Math.abs(j - i) > n) break;
+    }
+    return at(j);
+  };
+  const flags: boolean[] = [];
+  for (let i = 0; i < n; i++) {
+    const p = at(i);
+    const a = ahead(i, -1);
+    const b = ahead(i, 1);
+    const v1x = p.x - a.x;
+    const v1y = p.y - a.y;
+    const v2x = b.x - p.x;
+    const v2y = b.y - p.y;
+    const l1 = Math.hypot(v1x, v1y);
+    const l2 = Math.hypot(v2x, v2y);
+    const cos = l1 && l2 ? (v1x * v2x + v1y * v2y) / (l1 * l2) : -1;
+    flags.push(cos < cosLimit);
+  }
+  return flags;
+}
+
+/** Weighted-average relaxation of a closed loop; corners are pinned in place. */
+function relaxLoop(pts: Pt[], corners: boolean[], passes: number): Pt[] {
+  const n = pts.length;
+  if (n < 5 || passes <= 0) return pts;
+  let cur = pts;
+  for (let p = 0; p < passes; p++) {
+    const next: Pt[] = new Array(n);
+    for (let i = 0; i < n; i++) {
+      if (corners[i]) {
+        next[i] = cur[i]!;
+        continue;
+      }
+      const a = cur[(i - 1 + n) % n]!;
+      const c = cur[i]!;
+      const b = cur[(i + 1) % n]!;
+      next[i] = { x: a.x * 0.25 + c.x * 0.5 + b.x * 0.25, y: a.y * 0.25 + c.y * 0.5 + b.y * 0.25 };
+    }
+    cur = next;
+  }
+  return cur;
+}
+
+/** Resample a unit-step crack loop so relaxation and RDP see even spacing. */
+function densify(loop: Pt[]): Pt[] {
+  const out: Pt[] = [];
+  for (let i = 0; i < loop.length - 1; i++) {
+    const a = loop[i]!;
+    const b = loop[i + 1]!;
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    const steps = Math.max(1, Math.round(len));
+    for (let s = 0; s < steps; s++) {
+      const t = s / steps;
+      out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+    }
+  }
+  return out;
+}
+
 /* ------------------------------------------------- simplify + curve fitting */
+
 
 function rdp(points: Pt[], eps: number): Pt[] {
   if (points.length < 3) return points;
@@ -253,6 +363,24 @@ function rdp(points: Pt[], eps: number): Pt[] {
     return [...left.slice(0, -1), ...right];
   }
   return [first, last];
+}
+
+/** RDP for a closed ring: split at the two extreme points so no endpoint is pinned wrongly. */
+function rdpClosed(pts: Pt[], eps: number): Pt[] {
+  const n = pts.length;
+  if (n < 6) return pts;
+  let far = 1;
+  let farD = -1;
+  for (let i = 1; i < n; i++) {
+    const d = Math.hypot(pts[i]!.x - pts[0]!.x, pts[i]!.y - pts[0]!.y);
+    if (d > farD) {
+      farD = d;
+      far = i;
+    }
+  }
+  const a = rdp(pts.slice(0, far + 1), eps);
+  const b = rdp([...pts.slice(far), pts[0]!], eps);
+  return [...a.slice(0, -1), ...b.slice(0, -1)];
 }
 
 function perpDist(p: Pt, a: Pt, b: Pt): number {
@@ -289,10 +417,19 @@ function loopToPath(loop: Pt[], smooth: number): string {
     const l2 = Math.hypot(v2x, v2y);
     if (l1 === 0 || l2 === 0) return true;
     const cos = (v1x * v2x + v1y * v2y) / (l1 * l2);
-    return cos < 0.35; // >~70° turn stays a corner
+    return cos < 0.7; // >~45° turn stays a crisp corner
   };
 
   const t = 0.36 * Math.min(1, Math.max(0, smooth));
+  // clamp a control handle so long straight runs can't balloon past their segment
+  const handle = (from: Pt, dx: number, dy: number, seg: number): Pt => {
+    const len = Math.hypot(dx, dy);
+    if (len === 0) return { x: from.x, y: from.y };
+    const max = seg * 0.38;
+    const scale = Math.min(len, max) / len;
+    return { x: from.x + dx * scale, y: from.y + dy * scale };
+  };
+
   let d = `M${f(at(0).x)} ${f(at(0).y)}`;
   for (let i = 0; i < n; i++) {
     const p0 = at(i - 1);
@@ -303,15 +440,109 @@ function loopToPath(loop: Pt[], smooth: number): string {
       d += `L${f(p2.x)} ${f(p2.y)}`;
       continue;
     }
+    const seg = Math.hypot(p2.x - p1.x, p2.y - p1.y);
     const c1 = isCorner(i)
       ? { x: p1.x, y: p1.y }
-      : { x: p1.x + (p2.x - p0.x) * t, y: p1.y + (p2.y - p0.y) * t };
+      : handle(p1, (p2.x - p0.x) * t, (p2.y - p0.y) * t, seg);
     const c2 = isCorner(i + 1)
       ? { x: p2.x, y: p2.y }
-      : { x: p2.x - (p3.x - p1.x) * t, y: p2.y - (p3.y - p1.y) * t };
+      : handle(p2, -(p3.x - p1.x) * t, -(p3.y - p1.y) * t, seg);
     d += `C${f(c1.x)} ${f(c1.y)} ${f(c2.x)} ${f(c2.y)} ${f(p2.x)} ${f(p2.y)}`;
   }
+
   return d + "Z";
+}
+
+/* ------------------------------------------------------- components + merge */
+
+type Comp = {
+  label: number;
+  pixels: Int32Array;
+  area: number;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+};
+
+function components(labels: Uint8Array, w: number, h: number): Comp[] {
+  const comps: Comp[] = [];
+  const seen = new Uint8Array(w * h);
+  const stack: number[] = [];
+  for (let start = 0; start < labels.length; start++) {
+    if (seen[start]) continue;
+    const label = labels[start]!;
+    const collected: number[] = [];
+    let x0 = w;
+    let y0 = h;
+    let x1 = 0;
+    let y1 = 0;
+    stack.length = 0;
+    stack.push(start);
+    seen[start] = 1;
+    while (stack.length) {
+      const idx = stack.pop()!;
+      collected.push(idx);
+      const x = idx % w;
+      const y = (idx - x) / w;
+      if (x < x0) x0 = x;
+      if (y < y0) y0 = y;
+      if (x > x1) x1 = x;
+      if (y > y1) y1 = y;
+      const neigh = [
+        x > 0 ? idx - 1 : -1,
+        x < w - 1 ? idx + 1 : -1,
+        y > 0 ? idx - w : -1,
+        y < h - 1 ? idx + w : -1,
+      ];
+      for (const nb of neigh) {
+        if (nb < 0 || seen[nb] || labels[nb] !== label) continue;
+        seen[nb] = 1;
+        stack.push(nb);
+      }
+    }
+    comps.push({ label, pixels: Int32Array.from(collected), area: collected.length, x0, y0, x1, y1 });
+  }
+  return comps;
+}
+
+/**
+ * Absorb sub-threshold blobs into the neighbouring region that borders them most,
+ * instead of deleting them. Deleting punches holes and shreds thin strokes; merging
+ * removes speckle paths while keeping silhouettes intact.
+ */
+function mergeSmall(labels: Uint8Array, w: number, h: number, minArea: number) {
+  const comps = components(labels, w, h).filter((c) => c.area < minArea);
+  comps.sort((a, b) => a.area - b.area);
+  for (const comp of comps) {
+    const votes = new Map<number, number>();
+    for (const idx of comp.pixels) {
+      const x = idx % w;
+      const y = (idx - x) / w;
+      const neigh = [
+        x > 0 ? idx - 1 : -1,
+        x < w - 1 ? idx + 1 : -1,
+        y > 0 ? idx - w : -1,
+        y < h - 1 ? idx + w : -1,
+      ];
+      for (const nb of neigh) {
+        if (nb < 0) continue;
+        const nl = labels[nb]!;
+        if (nl === comp.label) continue;
+        votes.set(nl, (votes.get(nl) ?? 0) + 1);
+      }
+    }
+    let bestLabel = -1;
+    let bestVotes = 0;
+    for (const [l, v] of votes) {
+      if (v > bestVotes) {
+        bestVotes = v;
+        bestLabel = l;
+      }
+    }
+    if (bestLabel < 0) continue;
+    for (const idx of comp.pixels) labels[idx] = bestLabel;
+  }
 }
 
 /* ------------------------------------------------------------------- public */
@@ -320,9 +551,10 @@ export function sharpTrace(imageData: ImageData, s: SharpSettings): string {
   const { width: w, height: h, data } = imageData;
 
   if (s.grayscale || s.posterize) {
+    const cut = s.posterize ? otsu(data) : 0;
     for (let i = 0; i < data.length; i += 4) {
       let g = 0.299 * data[i]! + 0.587 * data[i + 1]! + 0.114 * data[i + 2]!;
-      if (s.posterize) g = g > 128 ? 255 : 0;
+      if (s.posterize) g = g > cut ? 255 : 0;
       data[i] = g;
       data[i + 1] = g;
       data[i + 2] = g;
@@ -354,64 +586,58 @@ export function sharpTrace(imageData: ImageData, s: SharpSettings): string {
 
   majorityFilter(labels, w, h, Math.max(0, Math.round(s.despeckle)));
 
-  // connected components per label (4-connectivity)
-  type Comp = { label: number; pixels: Int32Array; area: number };
-  const comps: Comp[] = [];
-  const seen = new Uint8Array(w * h);
-  const stack: number[] = [];
-  for (let start = 0; start < labels.length; start++) {
-    if (seen[start]) continue;
-    const label = labels[start]!;
-    const collected: number[] = [];
-    stack.length = 0;
-    stack.push(start);
-    seen[start] = 1;
-    while (stack.length) {
-      const idx = stack.pop()!;
-      collected.push(idx);
-      const x = idx % w;
-      const y = (idx - x) / w;
-      const neigh = [
-        x > 0 ? idx - 1 : -1,
-        x < w - 1 ? idx + 1 : -1,
-        y > 0 ? idx - w : -1,
-        y < h - 1 ? idx + w : -1,
-      ];
-      for (const nb of neigh) {
-        if (nb < 0 || seen[nb] || labels[nb] !== label) continue;
-        seen[nb] = 1;
-        stack.push(nb);
-      }
-    }
-    comps.push({ label, pixels: Int32Array.from(collected), area: collected.length });
-  }
+  // settings are authored against a 640px working size; scale area/detail to the real raster
+  const res = Math.max(w, h) / 640;
+  const minArea = Math.max(1, Math.round(s.minArea * res * res));
+  mergeSmall(labels, w, h, minArea);
 
-  const minArea = Math.max(1, Math.round(s.minArea));
-  const kept = comps.filter((c) => c.area >= minArea).sort((a, b) => b.area - a.area);
+  const kept = components(labels, w, h)
+    .filter((c) => c.area >= Math.max(2, minArea / 3))
+    .sort((a, b) => b.area - a.area);
 
-  const eps = Math.max(0.05, s.detail);
-  const paths: string[] = [];
+  const eps = Math.max(0.05, s.detail * res);
+  const relaxPasses = Math.round(2 + 10 * Math.min(1, Math.max(0, s.smooth)) * res);
   const member = new Uint8Array(w * h);
+  const byLabel = new Map<number, string>();
 
   for (const comp of kept) {
     for (const idx of comp.pixels) member[idx] = 1;
     const inside = (x: number, y: number) =>
-      x >= 0 && y >= 0 && x < w && y < h && member[y * w + x] === 1;
-    const loops = maskContours(inside, w, h);
+      x >= comp.x0 &&
+      y >= comp.y0 &&
+      x <= comp.x1 &&
+      y <= comp.y1 &&
+      member[y * w + x] === 1;
+    // only scan the component's bounding box (+1 crack margin)
+    const bw = comp.x1 - comp.x0 + 2;
+    const bh = comp.y1 - comp.y0 + 2;
+    const localInside = (x: number, y: number) => inside(x + comp.x0, y + comp.y0);
+    const loops = maskContours(localInside, bw, bh).map((loop) =>
+      loop.map((p) => ({ x: p.x + comp.x0, y: p.y + comp.y0 })),
+    );
     let d = "";
     for (const loop of loops) {
-      const simple = rdp(loop, eps);
-      if (simple.length < 4) continue;
+      const dense = densify(loop);
+      if (dense.length < 6) continue;
+      const relaxed = relaxLoop(dense, cornerFlags(dense, 2.5 * res), relaxPasses);
+      const simple = rdpClosed(relaxed, eps);
+      if (simple.length < 3) continue;
       d += loopToPath([...simple, simple[0]!], s.smooth);
     }
     for (const idx of comp.pixels) member[idx] = 0;
     if (!d) continue;
-    const [r, g, b] = palette[comp.label] ?? [0, 0, 0];
-    paths.push(`<path fill="${rgbHex(r, g, b)}" fill-rule="evenodd" d="${d}"/>`);
+    byLabel.set(comp.label, (byLabel.get(comp.label) ?? "") + d);
   }
+
+  // one path per palette colour keeps the layer list short and easy to edit
+  const paths = [...byLabel.entries()].map(([label, d]) => {
+    const [r, g, b] = palette[label] ?? [0, 0, 0];
+    return `<path fill="${rgbHex(r, g, b)}" fill-rule="evenodd" d="${d}"/>`;
+  });
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" shape-rendering="geometricPrecision">${paths.join("")}</svg>`;
 }
+
 
 function rgbHex(r: number, g: number, b: number): string {
   const hx = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
@@ -436,7 +662,7 @@ export const sharpPresets: SharpPreset[] = [
     id: "bw",
     label: "Black & white",
     hint: "Two-tone silhouette, crisp edges",
-    settings: { ...defaultSharpSettings, colors: 2, posterize: true, minArea: 40, detail: 1 },
+    settings: { ...defaultSharpSettings, colors: 2, posterize: true, minArea: 40, detail: 0.8, smooth: 0.85 },
   },
   {
     id: "lineart",
@@ -446,10 +672,10 @@ export const sharpPresets: SharpPreset[] = [
       ...defaultSharpSettings,
       colors: 2,
       posterize: true,
-      detail: 0.5,
-      smooth: 0.55,
-      minArea: 8,
-      despeckle: 1,
+      detail: 0.4,
+      smooth: 0.7,
+      minArea: 6,
+      despeckle: 0,
     },
   },
   {
@@ -468,6 +694,6 @@ export const sharpPresets: SharpPreset[] = [
     id: "detailed",
     label: "Detailed",
     hint: "Rich palette, keeps small shapes",
-    settings: { ...defaultSharpSettings, colors: 16, detail: 0.7, minArea: 10, despeckle: 1 },
+    settings: { ...defaultSharpSettings, colors: 16, detail: 0.55, minArea: 12, despeckle: 1 },
   },
 ];
