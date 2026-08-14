@@ -14,6 +14,7 @@ export type SharpSettings = {
   colors: number; // palette size
   detail: number; // simplification tolerance in px (lower = more detail)
   smooth: number; // 0..1 curve smoothing amount
+  corners: number; // 0..1 corner preservation strength (0 = smoother, 1 = crisper corners)
   minArea: number; // drop shapes smaller than this many px
   despeckle: number; // majority-filter passes
   grayscale: boolean;
@@ -24,6 +25,7 @@ export const defaultSharpSettings: SharpSettings = {
   colors: 8,
   detail: 0.9,
   smooth: 0.8,
+  corners: 0.65,
   minArea: 28,
   despeckle: 2,
   grayscale: false,
