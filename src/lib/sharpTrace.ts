@@ -22,9 +22,9 @@ export type SharpSettings = {
 
 export const defaultSharpSettings: SharpSettings = {
   colors: 8,
-  detail: 1.1,
-  smooth: 0.75,
-  minArea: 24,
+  detail: 0.9,
+  smooth: 0.8,
+  minArea: 28,
   despeckle: 2,
   grayscale: false,
   posterize: false,
@@ -593,7 +593,7 @@ export function sharpTrace(imageData: ImageData, s: SharpSettings): string {
       const relaxed = relaxLoop(dense, cornerFlags(dense, 2.5 * res), relaxPasses);
       const simple = rdp([...relaxed, relaxed[0]!], eps);
       if (simple.length < 4) continue;
-      d += loopToPath([...simple, simple[0]!], s.smooth);
+      d += loopToPath(simple, s.smooth);
     }
     for (const idx of comp.pixels) member[idx] = 0;
     if (!d) continue;
@@ -633,7 +633,7 @@ export const sharpPresets: SharpPreset[] = [
     id: "bw",
     label: "Black & white",
     hint: "Two-tone silhouette, crisp edges",
-    settings: { ...defaultSharpSettings, colors: 2, posterize: true, minArea: 40, detail: 1 },
+    settings: { ...defaultSharpSettings, colors: 2, posterize: true, minArea: 40, detail: 0.8, smooth: 0.85 },
   },
   {
     id: "lineart",
@@ -643,10 +643,10 @@ export const sharpPresets: SharpPreset[] = [
       ...defaultSharpSettings,
       colors: 2,
       posterize: true,
-      detail: 0.5,
-      smooth: 0.55,
-      minArea: 8,
-      despeckle: 1,
+      detail: 0.4,
+      smooth: 0.7,
+      minArea: 6,
+      despeckle: 0,
     },
   },
   {
@@ -665,6 +665,6 @@ export const sharpPresets: SharpPreset[] = [
     id: "detailed",
     label: "Detailed",
     hint: "Rich palette, keeps small shapes",
-    settings: { ...defaultSharpSettings, colors: 16, detail: 0.7, minArea: 10, despeckle: 1 },
+    settings: { ...defaultSharpSettings, colors: 16, detail: 0.55, minArea: 12, despeckle: 1 },
   },
 ];
