@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { SvgScore } from "@/lib/scoreSvg";
 
 export type CompareEngine = "sharp" | "ai" | "classic";
 
@@ -15,6 +16,10 @@ type Props = {
   engine: CompareEngine;
   busy?: boolean;
   onSelectEngine: (engine: CompareEngine) => void;
+  scores?: Partial<Record<CompareEngine, SvgScore>>;
+  autoPicking?: boolean;
+  canAutoPick?: boolean;
+  onAutoPick?: () => void;
 };
 
 /**
@@ -28,6 +33,10 @@ export function ComparePreview({
   engine,
   busy,
   onSelectEngine,
+  scores = {},
+  autoPicking,
+  canAutoPick,
+  onAutoPick,
 }: Props) {
   const [mode, setMode] = useState<"split" | "flip">("split");
   const [flipSide, setFlipSide] = useState<"source" | "vector">("vector");
@@ -51,24 +60,45 @@ export function ComparePreview({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5">
-          {(Object.keys(ENGINE_LABELS) as CompareEngine[]).map((id) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => onSelectEngine(id)}
-              className={`rounded-md border px-2.5 py-1 text-xs transition-colors ${
-                engine === id
-                  ? "border-primary bg-primary/10 text-primary"
-                  : "border-border text-muted-foreground hover:border-primary/60 hover:text-foreground"
-              }`}
-            >
-              {ENGINE_LABELS[id]}
-              {results[id] ? "" : " ·"}
-            </button>
-          ))}
+          {(Object.keys(ENGINE_LABELS) as CompareEngine[]).map((id) => {
+            const s = scores[id];
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => onSelectEngine(id)}
+                className={`rounded-md border px-2.5 py-1 text-xs transition-colors ${
+                  engine === id
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-border text-muted-foreground hover:border-primary/60 hover:text-foreground"
+                }`}
+              >
+                {ENGINE_LABELS[id]}
+                {s ? (
+                  <span className="font-mono-token ml-1.5 opacity-70">
+                    {(s.score * 100).toFixed(0)}
+                  </span>
+                ) : results[id] ? (
+                  ""
+                ) : (
+                  " ·"
+                )}
+              </button>
+            );
+          })}
         </div>
         <div className="flex items-center gap-2">
-          {busy && <span className="text-xs text-muted-foreground">tracing…</span>}
+          {busy && <span className="text-xs text-muted-foreground">working…</span>}
+          {onAutoPick && (
+            <button
+              type="button"
+              onClick={onAutoPick}
+              disabled={!canAutoPick || autoPicking}
+              className="rounded-md border border-primary/60 bg-primary/10 px-2.5 py-1 text-xs text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
+            >
+              {autoPicking ? "Scoring…" : "Auto-pick best"}
+            </button>
+          )}
           <button
             type="button"
             onClick={() =>
@@ -111,6 +141,14 @@ export function ComparePreview({
             <VectorView svg={svg} />
           )}
         </Frame>
+      )}
+
+      {scores[engine] && (
+        <p className="font-mono-token text-[11px] text-muted-foreground">
+          quality {(scores[engine]!.score * 100).toFixed(0)}% · fidelity{" "}
+          {(scores[engine]!.fidelity * 100).toFixed(1)}% · paths {scores[engine]!.paths} ·{" "}
+          {(scores[engine]!.bytes / 1024).toFixed(1)} KB
+        </p>
       )}
     </div>
   );

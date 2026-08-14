@@ -19,8 +19,15 @@ import {
   type SharpSettings,
 } from "@/lib/sharpTrace";
 import { defaultTraceSettings, traceToSvg, type TraceSettings } from "@/lib/vectorize";
+import { scoreSvg, type SvgScore } from "@/lib/scoreSvg";
 
 type Engine = "sharp" | "ai" | "classic";
+
+const ENGINE_NAMES: Record<Engine, string> = {
+  sharp: "Sharp trace",
+  ai: "AI vector",
+  classic: "Classic",
+};
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -67,6 +74,8 @@ function Index() {
   const [sharp, setSharp] = useState<SharpSettings>(defaultSharpSettings);
   const [presetId, setPresetId] = useState<string | null>("flat");
   const [engine, setEngine] = useState<Engine>("sharp");
+  const [autoPicking, setAutoPicking] = useState(false);
+  const [scores, setScores] = useState<Partial<Record<Engine, SvgScore>>>({});
   const traceToken = useRef(0);
 
   const svg = results[engine];
@@ -115,6 +124,49 @@ function Index() {
       setTracing(false);
     }
   }
+
+  /**
+   * Traces with every non-AI engine, scores each result against the source
+   * bitmap and switches to the winner. An existing AI result joins the contest
+   * but is never generated here (that costs a model call).
+   */
+  async function autoPick() {
+    if (!raster || !isFinalFrame || autoPicking) return;
+    setAutoPicking(true);
+    setScores({});
+    try {
+      const [sharpSvg, classicSvg] = await Promise.all([
+        sharpTraceDataUrl(raster, sharp),
+        traceToSvg(raster, settings),
+      ]);
+      const candidates: [Engine, string][] = [
+        ["sharp", sharpSvg],
+        ["classic", classicSvg],
+      ];
+      if (results.ai) candidates.push(["ai", results.ai]);
+
+      setResults((prev) => ({ ...prev, sharp: sharpSvg, classic: classicSvg }));
+
+      const scored = await Promise.all(
+        candidates.map(async ([id, markup]) => [id, await scoreSvg(raster, markup)] as const),
+      );
+      const next: Partial<Record<Engine, SvgScore>> = {};
+      for (const [id, s] of scored) next[id] = s;
+      setScores(next);
+
+      const winner = scored.reduce((best, cur) => (cur[1].score > best[1].score ? cur : best));
+      setEngine(winner[0]);
+      toast.success(
+        `Auto-picked ${ENGINE_NAMES[winner[0]]} — quality ${(winner[1].score * 100).toFixed(0)}%`,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Auto-pick failed");
+    } finally {
+      setAutoPicking(false);
+    }
+  }
+
+
 
   async function generate() {
     if (!prompt.trim() || generating) return;
@@ -219,9 +271,14 @@ function Index() {
                   }
                   results={results}
                   engine={engine}
-                  busy={tracing}
+                  busy={tracing || autoPicking}
                   onSelectEngine={setEngine}
+                  scores={scores}
+                  autoPicking={autoPicking}
+                  onAutoPick={autoPick}
+                  canAutoPick={Boolean(raster && isFinalFrame)}
                 />
+
               </TabsContent>
 
 
@@ -342,6 +399,28 @@ function Index() {
                   </button>
                 ))}
               </div>
+
+              <div className="mt-3 flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="flex-1"
+                  disabled={!raster || !isFinalFrame || autoPicking}
+                  onClick={autoPick}
+                >
+                  {autoPicking ? "Comparing engines…" : "Auto-pick best"}
+                </Button>
+                {scores[engine] && (
+                  <span className="font-mono-token text-xs text-muted-foreground">
+                    {(scores[engine]!.score * 100).toFixed(0)}%
+                  </span>
+                )}
+              </div>
+              <p className="mt-2 text-xs text-muted-foreground">
+                Traces with every engine, scores each result against the source image (fidelity plus
+                path/file compactness) and switches to the winner.
+              </p>
+
 
               {engine === "ai" ? (
                 <div className="mt-4 space-y-3">
