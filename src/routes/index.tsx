@@ -219,7 +219,7 @@ function Index() {
             <img
               src="/vectorine_logo_dark.webp"
               alt="Vectorine"
-              className="h-10 w-auto object-contain transition-opacity hover:opacity-90"
+              className="h-9 w-auto object-contain transition-opacity hover:opacity-90"
             />
             <span className="hidden text-xs text-muted-foreground sm:inline-block border-l border-border/60 pl-3 py-1">
               AI image → editable SVG
