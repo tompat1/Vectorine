@@ -625,10 +625,10 @@ export function sharpTrace(imageData: ImageData, s: SharpSettings): string {
     for (const loop of loops) {
       const dense = densify(loop);
       if (dense.length < 6) continue;
-      const relaxed = relaxLoop(dense, cornerFlags(dense, 2.5 * res), relaxPasses);
+      const relaxed = relaxLoop(dense, cornerFlags(dense, s.corners, 2.5 * res), relaxPasses);
       const simple = rdpClosed(relaxed, eps);
       if (simple.length < 3) continue;
-      d += loopToPath([...simple, simple[0]!], s.smooth);
+      d += loopToPath([...simple, simple[0]!], s.smooth, s.corners);
     }
     for (const idx of comp.pixels) member[idx] = 0;
     if (!d) continue;
