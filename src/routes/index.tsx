@@ -8,6 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TraceControls } from "@/components/vector/TraceControls";
 import { TracePresets } from "@/components/vector/TracePresets";
 import { UploadPanel } from "@/components/vector/UploadPanel";
+import { ComparePreview } from "@/components/vector/ComparePreview";
 
 import { SharpControls, SharpPresetPicker } from "@/components/vector/SharpControls";
 import { streamImage } from "@/lib/streamImage";
