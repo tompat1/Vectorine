@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TraceControls } from "@/components/vector/TraceControls";
+import { TracePresets } from "@/components/vector/TracePresets";
 import { UploadPanel } from "@/components/vector/UploadPanel";
 
 import { streamImage } from "@/lib/streamImage";
@@ -49,6 +50,7 @@ function Index() {
   const [tracing, setTracing] = useState(false);
   const [svg, setSvg] = useState<string>("");
   const [settings, setSettings] = useState<TraceSettings>(defaultTraceSettings);
+  const [presetId, setPresetId] = useState<string | null>("flat");
   const traceToken = useRef(0);
 
   const runTrace = useCallback(async (source: string, next: TraceSettings) => {
@@ -247,18 +249,35 @@ function Index() {
               <div className="mb-4 flex items-center justify-between">
                 <h2 className="text-sm font-semibold">Trace settings</h2>
                 <button
-                  onClick={() => setSettings(defaultTraceSettings)}
+                  onClick={() => {
+                    setSettings(defaultTraceSettings);
+                    setPresetId("flat");
+                  }}
                   className="text-xs text-muted-foreground transition-colors hover:text-primary"
                 >
                   Reset
                 </button>
               </div>
+              <div className="mb-5">
+                <TracePresets
+                  activeId={presetId}
+                  disabled={!raster || !isFinalFrame}
+                  onSelect={(id, next) => {
+                    setPresetId(id);
+                    setSettings(next);
+                  }}
+                />
+              </div>
               <TraceControls
                 settings={settings}
-                onChange={setSettings}
+                onChange={(next) => {
+                  setPresetId(null);
+                  setSettings(next);
+                }}
                 disabled={!raster || !isFinalFrame}
               />
             </section>
+
           </aside>
         </div>
       </main>
