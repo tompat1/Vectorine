@@ -16,7 +16,7 @@ function Row({
   min: number;
   max: number;
   step: number;
-  disabled?: boolean;
+  disabled: boolean;
   onChange: (v: number) => void;
 }) {
   return (
@@ -30,7 +30,7 @@ function Row({
         min={min}
         max={max}
         step={step}
-        disabled={disabled}
+        disabled={!!disabled}
         onValueChange={(v) => onChange(v[0] ?? value)}
       />
     </div>
@@ -55,7 +55,7 @@ export function SharpPresetPicker({
             <button
               key={p.id}
               type="button"
-              disabled={disabled}
+              disabled={!!disabled}
               title={p.hint}
               onClick={() => onSelect(p.id, { ...p.settings })}
               className={`rounded-md border px-3 py-2 text-left text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
@@ -96,7 +96,7 @@ export function SharpControls({
         min={2}
         max={24}
         step={1}
-        disabled={disabled || settings.posterize}
+        disabled={!!disabled || settings.posterize}
         onChange={(v) => set("colors", v)}
       />
       <Row
@@ -105,7 +105,7 @@ export function SharpControls({
         min={0.2}
         max={4}
         step={0.1}
-        disabled={disabled}
+        disabled={!!disabled}
         onChange={(v) => set("detail", v)}
       />
       <Row
@@ -114,7 +114,7 @@ export function SharpControls({
         min={0}
         max={1}
         step={0.05}
-        disabled={disabled}
+        disabled={!!disabled}
         onChange={(v) => set("smooth", v)}
       />
       <Row
@@ -123,7 +123,7 @@ export function SharpControls({
         min={1}
         max={400}
         step={1}
-        disabled={disabled}
+        disabled={!!disabled}
         onChange={(v) => set("minArea", v)}
       />
       <Row
@@ -132,14 +132,14 @@ export function SharpControls({
         min={0}
         max={5}
         step={1}
-        disabled={disabled}
+        disabled={!!disabled}
         onChange={(v) => set("despeckle", v)}
       />
       <div className="flex items-center justify-between text-xs">
         <span className="text-muted-foreground">Grayscale</span>
         <Switch
           checked={settings.grayscale}
-          disabled={disabled}
+          disabled={!!disabled}
           onCheckedChange={(v) => set("grayscale", v)}
         />
       </div>
@@ -147,7 +147,7 @@ export function SharpControls({
         <span className="text-muted-foreground">Pure black &amp; white</span>
         <Switch
           checked={settings.posterize}
-          disabled={disabled}
+          disabled={!!disabled}
           onCheckedChange={(v) => set("posterize", v)}
         />
       </div>
