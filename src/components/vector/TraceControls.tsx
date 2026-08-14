@@ -23,7 +23,7 @@ const FIELDS: Field[] = [
 export function TraceControls({
   settings,
   onChange,
-  disabled,
+  disabled = false,
 }: {
   settings: TraceSettings;
   onChange: (next: TraceSettings) => void;
