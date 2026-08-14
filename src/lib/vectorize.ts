@@ -8,6 +8,7 @@ export type TraceSettings = {
   blurradius: number;
   strokewidth: number;
   scale: number;
+  grayscale?: boolean;
 };
 
 export const defaultTraceSettings: TraceSettings = {
@@ -18,7 +19,90 @@ export const defaultTraceSettings: TraceSettings = {
   blurradius: 3,
   strokewidth: 0,
   scale: 1,
+  grayscale: false,
 };
+
+export type TracePreset = {
+  id: string;
+  label: string;
+  hint: string;
+  settings: TraceSettings;
+};
+
+export const tracePresets: TracePreset[] = [
+  {
+    id: "flat",
+    label: "Flat color",
+    hint: "Balanced default for logos and illustrations",
+    settings: { ...defaultTraceSettings },
+  },
+  {
+    id: "bw",
+    label: "Black & white",
+    hint: "Two-tone silhouette",
+    settings: {
+      ...defaultTraceSettings,
+      numberofcolors: 2,
+      pathomit: 12,
+      blurradius: 2,
+      grayscale: true,
+    },
+  },
+  {
+    id: "lineart",
+    label: "Line art",
+    hint: "Thin outlines, minimal fills",
+    settings: {
+      ...defaultTraceSettings,
+      numberofcolors: 3,
+      pathomit: 2,
+      ltres: 0.6,
+      qtres: 0.6,
+      blurradius: 0,
+      strokewidth: 1,
+      grayscale: true,
+    },
+  },
+  {
+    id: "grayscale",
+    label: "Grayscale",
+    hint: "Tonal shading without color",
+    settings: {
+      ...defaultTraceSettings,
+      numberofcolors: 6,
+      pathomit: 16,
+      blurradius: 2,
+      grayscale: true,
+    },
+  },
+  {
+    id: "poster",
+    label: "Poster",
+    hint: "Bold chunky shapes, few colors",
+    settings: {
+      ...defaultTraceSettings,
+      numberofcolors: 4,
+      pathomit: 32,
+      ltres: 2.5,
+      qtres: 2.5,
+      blurradius: 4,
+    },
+  },
+  {
+    id: "detailed",
+    label: "Detailed photo",
+    hint: "Rich palette, keeps fine shapes",
+    settings: {
+      ...defaultTraceSettings,
+      numberofcolors: 24,
+      pathomit: 4,
+      ltres: 0.8,
+      qtres: 0.8,
+      blurradius: 1,
+    },
+  },
+];
+
 
 /**
  * Rasterize a data URL into ImageData. The image is first downscaled hard (which
