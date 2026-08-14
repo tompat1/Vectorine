@@ -38,7 +38,7 @@ const PRESETS = [
 ];
 
 function Index() {
-  const [prompt, setPrompt] = useState(PRESETS[0]);
+  const [prompt, setPrompt] = useState<string>(PRESETS[0] ?? "");
   const [raster, setRaster] = useState<string | null>(null);
   const [isFinalFrame, setIsFinalFrame] = useState(false);
   const [generating, setGenerating] = useState(false);
