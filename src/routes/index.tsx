@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TraceControls } from "@/components/vector/TraceControls";
+import { UploadPanel } from "@/components/vector/UploadPanel";
+
 import { streamImage } from "@/lib/streamImage";
 import { defaultTraceSettings, traceToSvg, type TraceSettings } from "@/lib/vectorize";
 
