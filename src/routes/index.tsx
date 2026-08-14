@@ -170,7 +170,7 @@ function Index() {
                   {raster ? (
                     <img
                       src={raster}
-                      alt="AI generated source image"
+                      alt={uploadName ? `Uploaded source image ${uploadName}` : "AI generated source image"}
                       className={
                         isFinalFrame
                           ? "h-full w-full object-contain blur-0 transition-[filter] duration-500"
