@@ -8,6 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TraceControls } from "@/components/vector/TraceControls";
 import { TracePresets } from "@/components/vector/TracePresets";
 import { UploadPanel } from "@/components/vector/UploadPanel";
+import { ComparePreview } from "@/components/vector/ComparePreview";
 
 import { SharpControls, SharpPresetPicker } from "@/components/vector/SharpControls";
 import { streamImage } from "@/lib/streamImage";
@@ -57,12 +58,22 @@ function Index() {
 
   const [generating, setGenerating] = useState(false);
   const [tracing, setTracing] = useState(false);
-  const [svg, setSvg] = useState<string>("");
+  const [results, setResults] = useState<Record<Engine, string>>({
+    sharp: "",
+    ai: "",
+    classic: "",
+  });
   const [settings, setSettings] = useState<TraceSettings>(defaultTraceSettings);
   const [sharp, setSharp] = useState<SharpSettings>(defaultSharpSettings);
   const [presetId, setPresetId] = useState<string | null>("flat");
   const [engine, setEngine] = useState<Engine>("sharp");
   const traceToken = useRef(0);
+
+  const svg = results[engine];
+  const setSvg = useCallback(
+    (value: string) => setResults((prev) => ({ ...prev, [engine]: value })),
+    [engine],
+  );
 
   const runTrace = useCallback(
     async (source: string, mode: Engine, classic: TraceSettings, sharpCfg: SharpSettings) => {
@@ -74,7 +85,7 @@ function Index() {
           mode === "sharp"
             ? await sharpTraceDataUrl(source, sharpCfg)
             : await traceToSvg(source, classic);
-        if (token === traceToken.current) setSvg(out);
+        if (token === traceToken.current) setResults((prev) => ({ ...prev, [mode]: out }));
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Tracing failed");
       } finally {
@@ -96,7 +107,7 @@ function Index() {
     setTracing(true);
     try {
       const out = await aiVectorize(raster, prompt.trim() || undefined);
-      setSvg(out);
+      setResults((prev) => ({ ...prev, ai: out }));
       toast.success("AI vector ready");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "AI vectorize failed");
@@ -108,7 +119,7 @@ function Index() {
   async function generate() {
     if (!prompt.trim() || generating) return;
     setGenerating(true);
-    setSvg("");
+    setResults({ sharp: "", ai: "", classic: "" });
     setRaster(null);
     setIsFinalFrame(false);
     setUploadName(null);
@@ -173,6 +184,7 @@ function Index() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <TabsList>
                   <TabsTrigger value="vector">Vector</TabsTrigger>
+                  <TabsTrigger value="compare">Compare</TabsTrigger>
                   <TabsTrigger value="raster">Source</TabsTrigger>
                   <TabsTrigger value="code">SVG code</TabsTrigger>
                 </TabsList>
@@ -198,6 +210,21 @@ function Index() {
                   )}
                 </div>
               </TabsContent>
+
+              <TabsContent value="compare" className="mt-4">
+                <ComparePreview
+                  raster={raster}
+                  rasterAlt={
+                    uploadName ? `Uploaded source image ${uploadName}` : "AI generated source image"
+                  }
+                  results={results}
+                  engine={engine}
+                  busy={tracing}
+                  onSelectEngine={setEngine}
+                />
+              </TabsContent>
+
+
 
               <TabsContent value="raster" className="mt-4">
                 <div className="checker flex aspect-square items-center justify-center overflow-hidden rounded-lg border border-border">
