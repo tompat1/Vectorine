@@ -143,8 +143,20 @@ async function toImageData(dataUrl: string, working = 512, denoise = 200): Promi
 }
 
 
+function desaturate(imageData: ImageData): ImageData {
+  const d = imageData.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const g = Math.round(0.299 * d[i]! + 0.587 * d[i + 1]! + 0.114 * d[i + 2]!);
+    d[i] = g;
+    d[i + 1] = g;
+    d[i + 2] = g;
+  }
+  return imageData;
+}
+
 export async function traceToSvg(dataUrl: string, settings: TraceSettings): Promise<string> {
-  const imageData = await toImageData(dataUrl);
+  let imageData = await toImageData(dataUrl);
+  if (settings.grayscale) imageData = desaturate(imageData);
   const svg = ImageTracer.imagedataToSVG(imageData, {
     ...settings,
     linefilter: true,
@@ -155,3 +167,4 @@ export async function traceToSvg(dataUrl: string, settings: TraceSettings): Prom
   });
   return svg as string;
 }
+
