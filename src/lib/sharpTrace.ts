@@ -233,7 +233,116 @@ function dedupeCollinear(pts: Pt[]): Pt[] {
   return out;
 }
 
+/* --------------------------------------------- staircase removal + corners */
+
+/** Otsu threshold on a luminance histogram — beats a fixed 128 cut for line art. */
+function otsu(data: Uint8ClampedArray): number {
+  const hist = new Array(256).fill(0) as number[];
+  let total = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const g = Math.round(0.299 * data[i]! + 0.587 * data[i + 1]! + 0.114 * data[i + 2]!);
+    hist[g]!++;
+    total++;
+  }
+  let sum = 0;
+  for (let t = 0; t < 256; t++) sum += t * hist[t]!;
+  let sumB = 0;
+  let wB = 0;
+  let best = 0;
+  let bestVar = -1;
+  for (let t = 0; t < 256; t++) {
+    wB += hist[t]!;
+    if (wB === 0) continue;
+    const wF = total - wB;
+    if (wF === 0) break;
+    sumB += t * hist[t]!;
+    const mB = sumB / wB;
+    const mF = (sum - sumB) / wF;
+    const between = wB * wF * (mB - mF) * (mB - mF);
+    if (between > bestVar) {
+      bestVar = between;
+      best = t;
+    }
+  }
+  return best;
+}
+
+/**
+ * Corner flags computed over arc length, so a 45° pixel staircase reads as a
+ * straight run while a real corner (letterforms, logo joints) is preserved.
+ */
+function cornerFlags(pts: Pt[], span = 3, cosLimit = 0.55): boolean[] {
+  const n = pts.length;
+  const at = (i: number) => pts[((i % n) + n) % n]!;
+  const ahead = (i: number, dir: number) => {
+    let acc = 0;
+    let j = i;
+    while (acc < span) {
+      const a = at(j);
+      const b = at(j + dir);
+      acc += Math.hypot(b.x - a.x, b.y - a.y);
+      j += dir;
+      if (Math.abs(j - i) > n) break;
+    }
+    return at(j);
+  };
+  const flags: boolean[] = [];
+  for (let i = 0; i < n; i++) {
+    const p = at(i);
+    const a = ahead(i, -1);
+    const b = ahead(i, 1);
+    const v1x = p.x - a.x;
+    const v1y = p.y - a.y;
+    const v2x = b.x - p.x;
+    const v2y = b.y - p.y;
+    const l1 = Math.hypot(v1x, v1y);
+    const l2 = Math.hypot(v2x, v2y);
+    const cos = l1 && l2 ? (v1x * v2x + v1y * v2y) / (l1 * l2) : -1;
+    flags.push(cos < cosLimit);
+  }
+  return flags;
+}
+
+/** Weighted-average relaxation of a closed loop; corners are pinned in place. */
+function relaxLoop(pts: Pt[], corners: boolean[], passes: number): Pt[] {
+  const n = pts.length;
+  if (n < 5 || passes <= 0) return pts;
+  let cur = pts;
+  for (let p = 0; p < passes; p++) {
+    const next: Pt[] = new Array(n);
+    for (let i = 0; i < n; i++) {
+      if (corners[i]) {
+        next[i] = cur[i]!;
+        continue;
+      }
+      const a = cur[(i - 1 + n) % n]!;
+      const c = cur[i]!;
+      const b = cur[(i + 1) % n]!;
+      next[i] = { x: a.x * 0.25 + c.x * 0.5 + b.x * 0.25, y: a.y * 0.25 + c.y * 0.5 + b.y * 0.25 };
+    }
+    cur = next;
+  }
+  return cur;
+}
+
+/** Resample a unit-step crack loop so relaxation and RDP see even spacing. */
+function densify(loop: Pt[]): Pt[] {
+  const out: Pt[] = [];
+  for (let i = 0; i < loop.length - 1; i++) {
+    const a = loop[i]!;
+    const b = loop[i + 1]!;
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    const steps = Math.max(1, Math.round(len));
+    for (let s = 0; s < steps; s++) {
+      const t = s / steps;
+      out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+    }
+  }
+  return out;
+}
+
 /* ------------------------------------------------- simplify + curve fitting */
+
 
 function rdp(points: Pt[], eps: number): Pt[] {
   if (points.length < 3) return points;
