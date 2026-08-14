@@ -10,6 +10,7 @@ import { TracePresets } from "@/components/vector/TracePresets";
 import { UploadPanel } from "@/components/vector/UploadPanel";
 import { ComparePreview } from "@/components/vector/ComparePreview";
 
+import { ApiSettingsModal } from "@/components/ApiSettingsModal";
 import { SharpControls, SharpPresetPicker } from "@/components/vector/SharpControls";
 import { streamImage } from "@/lib/streamImage";
 import { aiVectorize } from "@/lib/aiVectorize";
@@ -223,9 +224,12 @@ function Index() {
               <p className="text-xs text-muted-foreground">AI image → editable SVG</p>
             </div>
           </div>
-          <span className="font-mono-token hidden text-xs text-muted-foreground sm:block">
-            paths {pathCount} · {svgSize}
-          </span>
+          <div className="flex items-center gap-3">
+            <span className="font-mono-token hidden text-xs text-muted-foreground sm:block">
+              paths {pathCount} · {svgSize}
+            </span>
+            <ApiSettingsModal />
+          </div>
         </div>
       </header>
 

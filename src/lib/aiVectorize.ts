@@ -1,7 +1,9 @@
+import { getApiHeaders } from "./apiConfig";
+
 export async function aiVectorize(image: string, notes?: string): Promise<string> {
   const res = await fetch("/api/vectorize", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: getApiHeaders(),
     body: JSON.stringify({ image, notes }),
   });
   if (!res.ok) {
