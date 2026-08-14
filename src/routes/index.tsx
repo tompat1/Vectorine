@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TraceControls } from "@/components/vector/TraceControls";
+import { UploadPanel } from "@/components/vector/UploadPanel";
+
 import { streamImage } from "@/lib/streamImage";
 import { defaultTraceSettings, traceToSvg, type TraceSettings } from "@/lib/vectorize";
 
@@ -40,7 +42,9 @@ const PRESETS = [
 function Index() {
   const [prompt, setPrompt] = useState<string>(PRESETS[0] ?? "");
   const [raster, setRaster] = useState<string | null>(null);
+  const [uploadName, setUploadName] = useState<string | null>(null);
   const [isFinalFrame, setIsFinalFrame] = useState(false);
+
   const [generating, setGenerating] = useState(false);
   const [tracing, setTracing] = useState(false);
   const [svg, setSvg] = useState<string>("");
@@ -73,6 +77,8 @@ function Index() {
     setSvg("");
     setRaster(null);
     setIsFinalFrame(false);
+    setUploadName(null);
+
     try {
       await streamImage("/api/generate-image", prompt.trim(), (dataUrl, isFinal) => {
         setRaster(dataUrl);
@@ -164,7 +170,7 @@ function Index() {
                   {raster ? (
                     <img
                       src={raster}
-                      alt="AI generated source image"
+                      alt={uploadName ? `Uploaded source image ${uploadName}` : "AI generated source image"}
                       className={
                         isFinalFrame
                           ? "h-full w-full object-contain blur-0 transition-[filter] duration-500"
@@ -191,29 +197,51 @@ function Index() {
 
           <aside className="space-y-6">
             <section className="panel p-5">
-              <h2 className="text-sm font-semibold">Prompt</h2>
-              <Textarea
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                rows={4}
-                className="mt-3 resize-none text-sm"
-                placeholder="A minimal mountain badge, flat shapes…"
-              />
-              <div className="mt-3 flex flex-wrap gap-2">
-                {PRESETS.map((p) => (
-                  <button
-                    key={p}
-                    onClick={() => setPrompt(p)}
-                    className="rounded-full border border-border px-3 py-1 text-xs text-muted-foreground transition-colors hover:border-primary hover:text-primary"
-                  >
-                    {p.split(",")[0]}
-                  </button>
-                ))}
-              </div>
-              <Button className="mt-4 w-full" onClick={generate} disabled={generating}>
-                {generating ? "Generating…" : "Generate & vectorize"}
-              </Button>
+              <Tabs defaultValue="prompt">
+                <TabsList>
+                  <TabsTrigger value="prompt">Prompt</TabsTrigger>
+                  <TabsTrigger value="upload">Upload</TabsTrigger>
+                </TabsList>
+
+                <TabsContent value="prompt" className="mt-4">
+                  <Textarea
+                    value={prompt}
+                    onChange={(e) => setPrompt(e.target.value)}
+                    rows={4}
+                    className="resize-none text-sm"
+                    placeholder="A minimal mountain badge, flat shapes…"
+                  />
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {PRESETS.map((p) => (
+                      <button
+                        key={p}
+                        onClick={() => setPrompt(p)}
+                        className="rounded-full border border-border px-3 py-1 text-xs text-muted-foreground transition-colors hover:border-primary hover:text-primary"
+                      >
+                        {p.split(",")[0]}
+                      </button>
+                    ))}
+                  </div>
+                  <Button className="mt-4 w-full" onClick={generate} disabled={generating}>
+                    {generating ? "Generating…" : "Generate & vectorize"}
+                  </Button>
+                </TabsContent>
+
+                <TabsContent value="upload" className="mt-4">
+                  <UploadPanel
+                    fileName={uploadName}
+                    onError={(m) => toast.error(m)}
+                    onImage={(dataUrl, name) => {
+                      setUploadName(name);
+                      setSvg("");
+                      setRaster(dataUrl);
+                      setIsFinalFrame(true);
+                    }}
+                  />
+                </TabsContent>
+              </Tabs>
             </section>
+
 
             <section className="panel p-5">
               <div className="mb-4 flex items-center justify-between">
