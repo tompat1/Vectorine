@@ -424,15 +424,108 @@ function loopToPath(loop: Pt[], smooth: number): string {
   return d + "Z";
 }
 
+/* ------------------------------------------------------- components + merge */
+
+type Comp = {
+  label: number;
+  pixels: Int32Array;
+  area: number;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+};
+
+function components(labels: Uint8Array, w: number, h: number): Comp[] {
+  const comps: Comp[] = [];
+  const seen = new Uint8Array(w * h);
+  const stack: number[] = [];
+  for (let start = 0; start < labels.length; start++) {
+    if (seen[start]) continue;
+    const label = labels[start]!;
+    const collected: number[] = [];
+    let x0 = w;
+    let y0 = h;
+    let x1 = 0;
+    let y1 = 0;
+    stack.length = 0;
+    stack.push(start);
+    seen[start] = 1;
+    while (stack.length) {
+      const idx = stack.pop()!;
+      collected.push(idx);
+      const x = idx % w;
+      const y = (idx - x) / w;
+      if (x < x0) x0 = x;
+      if (y < y0) y0 = y;
+      if (x > x1) x1 = x;
+      if (y > y1) y1 = y;
+      const neigh = [
+        x > 0 ? idx - 1 : -1,
+        x < w - 1 ? idx + 1 : -1,
+        y > 0 ? idx - w : -1,
+        y < h - 1 ? idx + w : -1,
+      ];
+      for (const nb of neigh) {
+        if (nb < 0 || seen[nb] || labels[nb] !== label) continue;
+        seen[nb] = 1;
+        stack.push(nb);
+      }
+    }
+    comps.push({ label, pixels: Int32Array.from(collected), area: collected.length, x0, y0, x1, y1 });
+  }
+  return comps;
+}
+
+/**
+ * Absorb sub-threshold blobs into the neighbouring region that borders them most,
+ * instead of deleting them. Deleting punches holes and shreds thin strokes; merging
+ * removes speckle paths while keeping silhouettes intact.
+ */
+function mergeSmall(labels: Uint8Array, w: number, h: number, minArea: number) {
+  const comps = components(labels, w, h).filter((c) => c.area < minArea);
+  comps.sort((a, b) => a.area - b.area);
+  for (const comp of comps) {
+    const votes = new Map<number, number>();
+    for (const idx of comp.pixels) {
+      const x = idx % w;
+      const y = (idx - x) / w;
+      const neigh = [
+        x > 0 ? idx - 1 : -1,
+        x < w - 1 ? idx + 1 : -1,
+        y > 0 ? idx - w : -1,
+        y < h - 1 ? idx + w : -1,
+      ];
+      for (const nb of neigh) {
+        if (nb < 0) continue;
+        const nl = labels[nb]!;
+        if (nl === comp.label) continue;
+        votes.set(nl, (votes.get(nl) ?? 0) + 1);
+      }
+    }
+    let bestLabel = -1;
+    let bestVotes = 0;
+    for (const [l, v] of votes) {
+      if (v > bestVotes) {
+        bestVotes = v;
+        bestLabel = l;
+      }
+    }
+    if (bestLabel < 0) continue;
+    for (const idx of comp.pixels) labels[idx] = bestLabel;
+  }
+}
+
 /* ------------------------------------------------------------------- public */
 
 export function sharpTrace(imageData: ImageData, s: SharpSettings): string {
   const { width: w, height: h, data } = imageData;
 
   if (s.grayscale || s.posterize) {
+    const cut = s.posterize ? otsu(data) : 0;
     for (let i = 0; i < data.length; i += 4) {
       let g = 0.299 * data[i]! + 0.587 * data[i + 1]! + 0.114 * data[i + 2]!;
-      if (s.posterize) g = g > 128 ? 255 : 0;
+      if (s.posterize) g = g > cut ? 255 : 0;
       data[i] = g;
       data[i + 1] = g;
       data[i + 2] = g;
@@ -464,64 +557,58 @@ export function sharpTrace(imageData: ImageData, s: SharpSettings): string {
 
   majorityFilter(labels, w, h, Math.max(0, Math.round(s.despeckle)));
 
-  // connected components per label (4-connectivity)
-  type Comp = { label: number; pixels: Int32Array; area: number };
-  const comps: Comp[] = [];
-  const seen = new Uint8Array(w * h);
-  const stack: number[] = [];
-  for (let start = 0; start < labels.length; start++) {
-    if (seen[start]) continue;
-    const label = labels[start]!;
-    const collected: number[] = [];
-    stack.length = 0;
-    stack.push(start);
-    seen[start] = 1;
-    while (stack.length) {
-      const idx = stack.pop()!;
-      collected.push(idx);
-      const x = idx % w;
-      const y = (idx - x) / w;
-      const neigh = [
-        x > 0 ? idx - 1 : -1,
-        x < w - 1 ? idx + 1 : -1,
-        y > 0 ? idx - w : -1,
-        y < h - 1 ? idx + w : -1,
-      ];
-      for (const nb of neigh) {
-        if (nb < 0 || seen[nb] || labels[nb] !== label) continue;
-        seen[nb] = 1;
-        stack.push(nb);
-      }
-    }
-    comps.push({ label, pixels: Int32Array.from(collected), area: collected.length });
-  }
+  // settings are authored against a 640px working size; scale area/detail to the real raster
+  const res = Math.max(w, h) / 640;
+  const minArea = Math.max(1, Math.round(s.minArea * res * res));
+  mergeSmall(labels, w, h, minArea);
 
-  const minArea = Math.max(1, Math.round(s.minArea));
-  const kept = comps.filter((c) => c.area >= minArea).sort((a, b) => b.area - a.area);
+  const kept = components(labels, w, h)
+    .filter((c) => c.area >= Math.max(2, minArea / 3))
+    .sort((a, b) => b.area - a.area);
 
-  const eps = Math.max(0.05, s.detail);
-  const paths: string[] = [];
+  const eps = Math.max(0.05, s.detail * res);
+  const relaxPasses = Math.round(2 + 10 * Math.min(1, Math.max(0, s.smooth)) * res);
   const member = new Uint8Array(w * h);
+  const byLabel = new Map<number, string>();
 
   for (const comp of kept) {
     for (const idx of comp.pixels) member[idx] = 1;
     const inside = (x: number, y: number) =>
-      x >= 0 && y >= 0 && x < w && y < h && member[y * w + x] === 1;
-    const loops = maskContours(inside, w, h);
+      x >= comp.x0 &&
+      y >= comp.y0 &&
+      x <= comp.x1 &&
+      y <= comp.y1 &&
+      member[y * w + x] === 1;
+    // only scan the component's bounding box (+1 crack margin)
+    const bw = comp.x1 - comp.x0 + 2;
+    const bh = comp.y1 - comp.y0 + 2;
+    const localInside = (x: number, y: number) => inside(x + comp.x0, y + comp.y0);
+    const loops = maskContours(localInside, bw, bh).map((loop) =>
+      loop.map((p) => ({ x: p.x + comp.x0, y: p.y + comp.y0 })),
+    );
     let d = "";
     for (const loop of loops) {
-      const simple = rdp(loop, eps);
+      const dense = densify(loop);
+      if (dense.length < 6) continue;
+      const relaxed = relaxLoop(dense, cornerFlags(dense, 2.5 * res), relaxPasses);
+      const simple = rdp([...relaxed, relaxed[0]!], eps);
       if (simple.length < 4) continue;
       d += loopToPath([...simple, simple[0]!], s.smooth);
     }
     for (const idx of comp.pixels) member[idx] = 0;
     if (!d) continue;
-    const [r, g, b] = palette[comp.label] ?? [0, 0, 0];
-    paths.push(`<path fill="${rgbHex(r, g, b)}" fill-rule="evenodd" d="${d}"/>`);
+    byLabel.set(comp.label, (byLabel.get(comp.label) ?? "") + d);
   }
+
+  // one path per palette colour keeps the layer list short and easy to edit
+  const paths = [...byLabel.entries()].map(([label, d]) => {
+    const [r, g, b] = palette[label] ?? [0, 0, 0];
+    return `<path fill="${rgbHex(r, g, b)}" fill-rule="evenodd" d="${d}"/>`;
+  });
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" shape-rendering="geometricPrecision">${paths.join("")}</svg>`;
 }
+
 
 function rgbHex(r: number, g: number, b: number): string {
   const hx = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
