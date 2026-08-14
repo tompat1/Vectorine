@@ -116,6 +116,49 @@ function Index() {
     }
   }
 
+  /**
+   * Traces with every non-AI engine, scores each result against the source
+   * bitmap and switches to the winner. An existing AI result joins the contest
+   * but is never generated here (that costs a model call).
+   */
+  async function autoPick() {
+    if (!raster || !isFinalFrame || autoPicking) return;
+    setAutoPicking(true);
+    setScores({});
+    try {
+      const [sharpSvg, classicSvg] = await Promise.all([
+        sharpTraceDataUrl(raster, sharp),
+        traceToSvg(raster, settings),
+      ]);
+      const candidates: [Engine, string][] = [
+        ["sharp", sharpSvg],
+        ["classic", classicSvg],
+      ];
+      if (results.ai) candidates.push(["ai", results.ai]);
+
+      setResults((prev) => ({ ...prev, sharp: sharpSvg, classic: classicSvg }));
+
+      const scored = await Promise.all(
+        candidates.map(async ([id, markup]) => [id, await scoreSvg(raster, markup)] as const),
+      );
+      const next: Partial<Record<Engine, SvgScore>> = {};
+      for (const [id, s] of scored) next[id] = s;
+      setScores(next);
+
+      const winner = scored.reduce((best, cur) => (cur[1].score > best[1].score ? cur : best));
+      setEngine(winner[0]);
+      toast.success(
+        `Auto-picked ${ENGINE_NAMES[winner[0]]} — quality ${(winner[1].score * 100).toFixed(0)}%`,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Auto-pick failed");
+    } finally {
+      setAutoPicking(false);
+    }
+  }
+
+
+
   async function generate() {
     if (!prompt.trim() || generating) return;
     setGenerating(true);
