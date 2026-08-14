@@ -11,11 +11,11 @@ export type TraceSettings = {
 };
 
 export const defaultTraceSettings: TraceSettings = {
-  numberofcolors: 12,
-  pathomit: 8,
-  ltres: 1,
-  qtres: 1,
-  blurradius: 0,
+  numberofcolors: 8,
+  pathomit: 24,
+  ltres: 1.5,
+  qtres: 1.5,
+  blurradius: 3,
   strokewidth: 0,
   scale: 1,
 };
@@ -47,6 +47,9 @@ export async function traceToSvg(dataUrl: string, settings: TraceSettings): Prom
     ...settings,
     linefilter: true,
     viewbox: true,
+    colorquantcycles: 4,
+    blurdelta: 24,
+    rightangleenhance: true,
   });
   return svg as string;
 }
