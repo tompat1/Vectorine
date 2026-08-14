@@ -2,8 +2,10 @@ import { Slider } from "@/components/ui/slider";
 import { Label } from "@/components/ui/label";
 import type { TraceSettings } from "@/lib/vectorize";
 
+type NumericKey = "numberofcolors" | "pathomit" | "ltres" | "qtres" | "blurradius" | "strokewidth";
+
 type Field = {
-  key: keyof TraceSettings;
+  key: NumericKey;
   label: string;
   min: number;
   max: number;
