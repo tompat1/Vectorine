@@ -249,7 +249,11 @@ function Index() {
                   <TabsTrigger value="code">SVG code</TabsTrigger>
                 </TabsList>
                 <div className="flex items-center gap-2">
-                  {tracing && <span className="text-xs text-muted-foreground">tracing…</span>}
+                  {(tracing || aiBusy) && (
+                    <span className="text-xs text-muted-foreground">
+                      {aiBusy ? "AI redrawing…" : "tracing…"}
+                    </span>
+                  )}
                   <Button size="sm" variant="secondary" disabled={!svg} onClick={download}>
                     Download SVG
                   </Button>
@@ -265,7 +269,11 @@ function Index() {
                     />
                   ) : (
                     <p className="px-8 text-center text-sm text-muted-foreground">
-                      {generating ? "Generating your image…" : "Your traced vector appears here."}
+                      {generating
+                        ? "Generating your image…"
+                        : aiBusy
+                          ? "The AI illustrator is redrawing your image…"
+                          : "Your traced vector appears here."}
                     </p>
                   )}
                 </div>
@@ -279,7 +287,7 @@ function Index() {
                   }
                   results={results}
                   engine={engine}
-                  busy={tracing || autoPicking}
+                  busy={tracing || aiBusy || autoPicking}
                   onSelectEngine={setEngine}
                   scores={scores}
                   autoPicking={autoPicking}
@@ -438,10 +446,10 @@ function Index() {
                   </p>
                   <Button
                     className="w-full"
-                    onClick={runAiVector}
-                    disabled={!raster || !isFinalFrame || tracing}
+                    onClick={() => void runAiVector()}
+                    disabled={!raster || !isFinalFrame || aiBusy}
                   >
-                    {tracing ? "Redrawing…" : "Vectorize with AI"}
+                    {aiBusy ? "Redrawing…" : results.ai ? "Redraw with AI" : "Vectorize with AI"}
                   </Button>
                 </div>
               ) : engine === "sharp" ? (
