@@ -19,8 +19,15 @@ import {
   type SharpSettings,
 } from "@/lib/sharpTrace";
 import { defaultTraceSettings, traceToSvg, type TraceSettings } from "@/lib/vectorize";
+import { scoreSvg, type SvgScore } from "@/lib/scoreSvg";
 
 type Engine = "sharp" | "ai" | "classic";
+
+const ENGINE_NAMES: Record<Engine, string> = {
+  sharp: "Sharp trace",
+  ai: "AI vector",
+  classic: "Classic",
+};
 
 export const Route = createFileRoute("/")({
   head: () => ({
