@@ -65,6 +65,7 @@ function Index() {
 
   const [generating, setGenerating] = useState(false);
   const [tracing, setTracing] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
   const [results, setResults] = useState<Record<Engine, string>>({
     sharp: "",
     ai: "",
