@@ -249,18 +249,35 @@ function Index() {
               <div className="mb-4 flex items-center justify-between">
                 <h2 className="text-sm font-semibold">Trace settings</h2>
                 <button
-                  onClick={() => setSettings(defaultTraceSettings)}
+                  onClick={() => {
+                    setSettings(defaultTraceSettings);
+                    setPresetId("flat");
+                  }}
                   className="text-xs text-muted-foreground transition-colors hover:text-primary"
                 >
                   Reset
                 </button>
               </div>
+              <div className="mb-5">
+                <TracePresets
+                  activeId={presetId}
+                  disabled={!raster || !isFinalFrame}
+                  onSelect={(id, next) => {
+                    setPresetId(id);
+                    setSettings(next);
+                  }}
+                />
+              </div>
               <TraceControls
                 settings={settings}
-                onChange={setSettings}
+                onChange={(next) => {
+                  setPresetId(null);
+                  setSettings(next);
+                }}
                 disabled={!raster || !isFinalFrame}
               />
             </section>
+
           </aside>
         </div>
       </main>
