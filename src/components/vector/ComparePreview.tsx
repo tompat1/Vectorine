@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { SvgScore } from "@/lib/scoreSvg";
 
 export type CompareEngine = "sharp" | "ai" | "classic";
 
@@ -15,6 +16,10 @@ type Props = {
   engine: CompareEngine;
   busy?: boolean;
   onSelectEngine: (engine: CompareEngine) => void;
+  scores?: Partial<Record<CompareEngine, SvgScore>>;
+  autoPicking?: boolean;
+  canAutoPick?: boolean;
+  onAutoPick?: () => void;
 };
 
 /**
@@ -28,6 +33,10 @@ export function ComparePreview({
   engine,
   busy,
   onSelectEngine,
+  scores = {},
+  autoPicking,
+  canAutoPick,
+  onAutoPick,
 }: Props) {
   const [mode, setMode] = useState<"split" | "flip">("split");
   const [flipSide, setFlipSide] = useState<"source" | "vector">("vector");
