@@ -42,7 +42,9 @@ const PRESETS = [
 function Index() {
   const [prompt, setPrompt] = useState<string>(PRESETS[0] ?? "");
   const [raster, setRaster] = useState<string | null>(null);
+  const [uploadName, setUploadName] = useState<string | null>(null);
   const [isFinalFrame, setIsFinalFrame] = useState(false);
+
   const [generating, setGenerating] = useState(false);
   const [tracing, setTracing] = useState(false);
   const [svg, setSvg] = useState<string>("");
