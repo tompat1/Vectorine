@@ -400,6 +400,28 @@ function Index() {
                 ))}
               </div>
 
+              <div className="mt-3 flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="flex-1"
+                  disabled={!raster || !isFinalFrame || autoPicking}
+                  onClick={autoPick}
+                >
+                  {autoPicking ? "Comparing engines…" : "Auto-pick best"}
+                </Button>
+                {scores[engine] && (
+                  <span className="font-mono-token text-xs text-muted-foreground">
+                    {(scores[engine]!.score * 100).toFixed(0)}%
+                  </span>
+                )}
+              </div>
+              <p className="mt-2 text-xs text-muted-foreground">
+                Traces with every engine, scores each result against the source image (fidelity plus
+                path/file compactness) and switches to the winner.
+              </p>
+
+
               {engine === "ai" ? (
                 <div className="mt-4 space-y-3">
                   <p className="text-xs text-muted-foreground">
