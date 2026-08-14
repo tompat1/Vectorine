@@ -50,6 +50,7 @@ function Index() {
   const [tracing, setTracing] = useState(false);
   const [svg, setSvg] = useState<string>("");
   const [settings, setSettings] = useState<TraceSettings>(defaultTraceSettings);
+  const [presetId, setPresetId] = useState<string | null>("flat");
   const traceToken = useRef(0);
 
   const runTrace = useCallback(async (source: string, next: TraceSettings) => {
