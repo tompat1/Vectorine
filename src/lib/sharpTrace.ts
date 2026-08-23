@@ -33,6 +33,7 @@ export const defaultSharpSettings: SharpSettings = {
 };
 
 type RGB = [number, number, number];
+const TRANSPARENT_LABEL = 255;
 
 /* ------------------------------------------------------------------ raster */
 
@@ -60,14 +61,16 @@ export async function loadImageData(dataUrl: string, working = 1024): Promise<Im
 
 /* -------------------------------------------------------------- quantizing */
 
-function samplePixels(data: Uint8ClampedArray, max = 20000): RGB[] {
+function samplePixels(data: Uint8ClampedArray, max = 20000, mask?: Uint8Array): RGB[] {
   const total = data.length / 4;
   const step = Math.max(1, Math.floor(total / max));
   const out: RGB[] = [];
   for (let i = 0; i < total; i += step) {
+    if (mask && !mask[i]) continue;
     const o = i * 4;
     out.push([data[o]!, data[o + 1]!, data[o + 2]!]);
   }
+  if (out.length === 0 && mask) return samplePixels(data, max);
   return out;
 }
 
@@ -92,12 +95,13 @@ function percentileFromHistogram(hist: number[], total: number, percentile: numb
  * averaged from the original pixels, so this preserves subtle text/shape layers
  * without making the exported art look artificially contrast-stretched.
  */
-function boostSubtleDarkDetail(data: Uint8ClampedArray): Uint8ClampedArray {
+function boostSubtleDarkDetail(data: Uint8ClampedArray, mask?: Uint8Array): Uint8ClampedArray {
   const darkLimit = 72;
   const hist = new Array(256).fill(0) as number[];
   let darkTotal = 0;
 
-  for (let i = 0; i < data.length; i += 4) {
+  for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+    if (mask && !mask[p]) continue;
     const y = Math.round(luminance(data[i]!, data[i + 1]!, data[i + 2]!));
     if (y <= darkLimit) {
       hist[y]!++;
@@ -105,8 +109,8 @@ function boostSubtleDarkDetail(data: Uint8ClampedArray): Uint8ClampedArray {
     }
   }
 
-  const pixels = data.length / 4;
-  if (darkTotal < pixels * 0.04) return data;
+  const pixels = mask ? mask.reduce((sum, value) => sum + value, 0) : data.length / 4;
+  if (pixels === 0 || darkTotal < pixels * 0.04) return data;
 
   const low = percentileFromHistogram(hist, darkTotal, 0.02);
   const high = percentileFromHistogram(hist, darkTotal, 0.96);
@@ -118,7 +122,8 @@ function boostSubtleDarkDetail(data: Uint8ClampedArray): Uint8ClampedArray {
   const boost = Math.min(14, Math.max(2.5, targetSpan / span));
   const ceiling = Math.min(118, high * boost + 20);
 
-  for (let i = 0; i < out.length; i += 4) {
+  for (let i = 0, p = 0; i < out.length; i += 4, p++) {
+    if (mask && !mask[p]) continue;
     const r = data[i]!;
     const g = data[i + 1]!;
     const b = data[i + 2]!;
@@ -143,7 +148,9 @@ function averagePalette(
 ): RGB[] {
   const sums = Array.from({ length: colorCount }, () => [0, 0, 0, 0]);
   for (let p = 0, i = 0; p < labels.length; p++, i += 4) {
-    const acc = sums[labels[p]!]!;
+    const label = labels[p]!;
+    if (label >= colorCount) continue;
+    const acc = sums[label]!;
     acc[0]! += source[i]!;
     acc[1]! += source[i + 1]!;
     acc[2]! += source[i + 2]!;
@@ -227,6 +234,7 @@ function majorityFilter(labels: Uint8Array, w: number, h: number, passes: number
     const src = labels.slice();
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
+        if (src[y * w + x] === TRANSPARENT_LABEL) continue;
         const counts = new Map<number, number>();
         for (let dy = -1; dy <= 1; dy++) {
           for (let dx = -1; dx <= 1; dx++) {
@@ -235,6 +243,7 @@ function majorityFilter(labels: Uint8Array, w: number, h: number, passes: number
             const ny = y + dy;
             if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
             const v = src[ny * w + nx]!;
+            if (v === TRANSPARENT_LABEL) continue;
             counts.set(v, (counts.get(v) ?? 0) + 1);
           }
         }
@@ -614,7 +623,9 @@ function components(labels: Uint8Array, w: number, h: number): Comp[] {
  * removes speckle paths while keeping silhouettes intact.
  */
 function mergeSmall(labels: Uint8Array, w: number, h: number, minArea: number) {
-  const comps = components(labels, w, h).filter((c) => c.area < minArea);
+  const comps = components(labels, w, h).filter(
+    (c) => c.label !== TRANSPARENT_LABEL && c.area < minArea,
+  );
   comps.sort((a, b) => a.area - b.area);
   for (const comp of comps) {
     const votes = new Map<number, number>();
@@ -630,7 +641,7 @@ function mergeSmall(labels: Uint8Array, w: number, h: number, minArea: number) {
       for (const nb of neigh) {
         if (nb < 0) continue;
         const nl = labels[nb]!;
-        if (nl === comp.label) continue;
+        if (nl === comp.label || nl === TRANSPARENT_LABEL) continue;
         votes.set(nl, (votes.get(nl) ?? 0) + 1);
       }
     }
@@ -652,6 +663,10 @@ function mergeSmall(labels: Uint8Array, w: number, h: number, minArea: number) {
 export function sharpTrace(imageData: ImageData, s: SharpSettings): string {
   const { width: w, height: h, data } = imageData;
   const source = new Uint8ClampedArray(data);
+  const opaque = new Uint8Array(w * h);
+  for (let i = 0, p = 0; i < source.length; i += 4, p++) {
+    opaque[p] = source[i + 3]! >= 16 ? 1 : 0;
+  }
 
   if (s.grayscale || s.posterize) {
     const cut = s.posterize ? otsu(source) : 0;
@@ -664,17 +679,21 @@ export function sharpTrace(imageData: ImageData, s: SharpSettings): string {
     }
   }
 
-  const quantData = s.posterize ? source : boostSubtleDarkDetail(source);
+  const quantData = s.posterize ? source : boostSubtleDarkDetail(source, opaque);
   const k = Math.max(2, Math.min(32, Math.round(s.colors)));
   const quantPalette = s.posterize
     ? ([
         [0, 0, 0],
         [255, 255, 255],
       ] as RGB[])
-    : kmeans(samplePixels(quantData), k);
+    : kmeans(samplePixels(quantData, 20000, opaque), k);
 
   const labels = new Uint8Array(w * h);
   for (let i = 0, p = 0; i < quantData.length; i += 4, p++) {
+    if (!opaque[p]) {
+      labels[p] = TRANSPARENT_LABEL;
+      continue;
+    }
     const px: RGB = [quantData[i]!, quantData[i + 1]!, quantData[i + 2]!];
     let bi = 0;
     let bd = Infinity;
@@ -697,7 +716,7 @@ export function sharpTrace(imageData: ImageData, s: SharpSettings): string {
   const palette = averagePalette(source, labels, quantPalette.length, quantPalette);
 
   const kept = components(labels, w, h)
-    .filter((c) => c.area >= Math.max(2, minArea / 3))
+    .filter((c) => c.label !== TRANSPARENT_LABEL && c.area >= Math.max(2, minArea / 3))
     .sort((a, b) => b.area - a.area);
 
   const eps = Math.max(0.05, s.detail * res);
