@@ -71,6 +71,96 @@ function samplePixels(data: Uint8ClampedArray, max = 20000): RGB[] {
   return out;
 }
 
+function luminance(r: number, g: number, b: number): number {
+  return 0.299 * r + 0.587 * g + 0.114 * b;
+}
+
+function percentileFromHistogram(hist: number[], total: number, percentile: number): number {
+  const target = Math.max(1, Math.ceil(total * percentile));
+  let seen = 0;
+  for (let i = 0; i < hist.length; i++) {
+    seen += hist[i]!;
+    if (seen >= target) return i;
+  }
+  return hist.length - 1;
+}
+
+/**
+ * Keep barely-visible black-on-black artwork from collapsing into one flat region.
+ *
+ * The boosted copy is used only for palette assignment. Final SVG fills are still
+ * averaged from the original pixels, so this preserves subtle text/shape layers
+ * without making the exported art look artificially contrast-stretched.
+ */
+function boostSubtleDarkDetail(data: Uint8ClampedArray): Uint8ClampedArray {
+  const darkLimit = 72;
+  const hist = new Array(256).fill(0) as number[];
+  let darkTotal = 0;
+
+  for (let i = 0; i < data.length; i += 4) {
+    const y = Math.round(luminance(data[i]!, data[i + 1]!, data[i + 2]!));
+    if (y <= darkLimit) {
+      hist[y]!++;
+      darkTotal++;
+    }
+  }
+
+  const pixels = data.length / 4;
+  if (darkTotal < pixels * 0.04) return data;
+
+  const low = percentileFromHistogram(hist, darkTotal, 0.02);
+  const high = percentileFromHistogram(hist, darkTotal, 0.96);
+  const span = high - low;
+  if (span < 2 || high > darkLimit) return data;
+
+  const out = new Uint8ClampedArray(data);
+  const targetSpan = high <= 24 ? 92 : 64;
+  const boost = Math.min(14, Math.max(2.5, targetSpan / span));
+  const ceiling = Math.min(118, high * boost + 20);
+
+  for (let i = 0; i < out.length; i += 4) {
+    const r = data[i]!;
+    const g = data[i + 1]!;
+    const b = data[i + 2]!;
+    const y = luminance(r, g, b);
+    if (y > darkLimit || y <= low) continue;
+
+    const nextY = Math.min(ceiling, (y - low) * boost);
+    const scale = nextY / Math.max(1, y);
+    out[i] = Math.min(255, Math.round(r * scale));
+    out[i + 1] = Math.min(255, Math.round(g * scale));
+    out[i + 2] = Math.min(255, Math.round(b * scale));
+  }
+
+  return out;
+}
+
+function averagePalette(
+  source: Uint8ClampedArray,
+  labels: Uint8Array,
+  colorCount: number,
+  fallback: RGB[],
+): RGB[] {
+  const sums = Array.from({ length: colorCount }, () => [0, 0, 0, 0]);
+  for (let p = 0, i = 0; p < labels.length; p++, i += 4) {
+    const acc = sums[labels[p]!]!;
+    acc[0]! += source[i]!;
+    acc[1]! += source[i + 1]!;
+    acc[2]! += source[i + 2]!;
+    acc[3]! += 1;
+  }
+
+  return sums.map((acc, i) =>
+    acc[3]
+      ? [
+          Math.round(acc[0]! / acc[3]!),
+          Math.round(acc[1]! / acc[3]!),
+          Math.round(acc[2]! / acc[3]!),
+        ]
+      : (fallback[i] ?? [0, 0, 0]),
+  ) as RGB[];
+}
+
 function kmeans(samples: RGB[], k: number, iterations = 10): RGB[] {
   if (samples.length === 0) return [[0, 0, 0]];
   // k-means++ style seeding, deterministic stride to stay stable between runs.
@@ -561,33 +651,35 @@ function mergeSmall(labels: Uint8Array, w: number, h: number, minArea: number) {
 
 export function sharpTrace(imageData: ImageData, s: SharpSettings): string {
   const { width: w, height: h, data } = imageData;
+  const source = new Uint8ClampedArray(data);
 
   if (s.grayscale || s.posterize) {
-    const cut = s.posterize ? otsu(data) : 0;
-    for (let i = 0; i < data.length; i += 4) {
-      let g = 0.299 * data[i]! + 0.587 * data[i + 1]! + 0.114 * data[i + 2]!;
+    const cut = s.posterize ? otsu(source) : 0;
+    for (let i = 0; i < source.length; i += 4) {
+      let g = luminance(source[i]!, source[i + 1]!, source[i + 2]!);
       if (s.posterize) g = g > cut ? 255 : 0;
-      data[i] = g;
-      data[i + 1] = g;
-      data[i + 2] = g;
+      source[i] = g;
+      source[i + 1] = g;
+      source[i + 2] = g;
     }
   }
 
+  const quantData = s.posterize ? source : boostSubtleDarkDetail(source);
   const k = Math.max(2, Math.min(32, Math.round(s.colors)));
-  const palette = s.posterize
+  const quantPalette = s.posterize
     ? ([
         [0, 0, 0],
         [255, 255, 255],
       ] as RGB[])
-    : kmeans(samplePixels(data), k);
+    : kmeans(samplePixels(quantData), k);
 
   const labels = new Uint8Array(w * h);
-  for (let i = 0, p = 0; i < data.length; i += 4, p++) {
-    const px: RGB = [data[i]!, data[i + 1]!, data[i + 2]!];
+  for (let i = 0, p = 0; i < quantData.length; i += 4, p++) {
+    const px: RGB = [quantData[i]!, quantData[i + 1]!, quantData[i + 2]!];
     let bi = 0;
     let bd = Infinity;
-    for (let c = 0; c < palette.length; c++) {
-      const d = dist2(px, palette[c]!);
+    for (let c = 0; c < quantPalette.length; c++) {
+      const d = dist2(px, quantPalette[c]!);
       if (d < bd) {
         bd = d;
         bi = c;
@@ -602,6 +694,7 @@ export function sharpTrace(imageData: ImageData, s: SharpSettings): string {
   const res = Math.max(w, h) / 640;
   const minArea = Math.max(1, Math.round(s.minArea * res * res));
   mergeSmall(labels, w, h, minArea);
+  const palette = averagePalette(source, labels, quantPalette.length, quantPalette);
 
   const kept = components(labels, w, h)
     .filter((c) => c.area >= Math.max(2, minArea / 3))
