@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Maximize2, Minus, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
 import { Button } from "@/components/ui/button";
@@ -37,6 +38,7 @@ export function App() {
   const [engine, setEngine] = useState<Engine>("sharp");
   const [autoPicking, setAutoPicking] = useState(false);
   const [scores, setScores] = useState<Partial<Record<Engine, SvgScore>>>({});
+  const [vectorZoom, setVectorZoom] = useState(1);
   const traceToken = useRef(0);
 
   const svg = results[engine];
@@ -109,6 +111,7 @@ export function App() {
 
   const svgSize = useMemo(() => (svg ? `${(svg.length / 1024).toFixed(1)} KB` : "—"), [svg]);
   const pathCount = useMemo(() => (svg.match(/<path/g) ?? []).length, [svg]);
+  const zoomPercent = Math.round(vectorZoom * 100);
 
   function download() {
     const blob = new Blob([svg], { type: "image/svg+xml" });
@@ -160,6 +163,51 @@ export function App() {
                 </TabsList>
                 <div className="flex items-center gap-2">
                   {tracing && <span className="text-xs text-muted-foreground">tracing…</span>}
+                  <div className="hidden items-center gap-1 rounded-md border border-border bg-background/60 p-1 sm:flex">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="h-7 w-7"
+                      title="Zoom out"
+                      aria-label="Zoom out"
+                      disabled={vectorZoom <= 0.5}
+                      onClick={() =>
+                        setVectorZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))
+                      }
+                    >
+                      <Minus className="h-4 w-4" />
+                    </Button>
+                    <span className="font-mono-token min-w-12 text-center text-[11px] text-muted-foreground">
+                      {zoomPercent}%
+                    </span>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="h-7 w-7"
+                      title="Zoom in"
+                      aria-label="Zoom in"
+                      disabled={vectorZoom >= 4}
+                      onClick={() =>
+                        setVectorZoom((z) => Math.min(4, Number((z + 0.25).toFixed(2))))
+                      }
+                    >
+                      <Plus className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="h-7 w-7"
+                      title="Reset zoom"
+                      aria-label="Reset zoom"
+                      disabled={vectorZoom === 1}
+                      onClick={() => setVectorZoom(1)}
+                    >
+                      <Maximize2 className="h-4 w-4" />
+                    </Button>
+                  </div>
                   <Button size="sm" variant="secondary" disabled={!svg} onClick={download}>
                     Download SVG
                   </Button>
@@ -167,17 +215,68 @@ export function App() {
               </div>
 
               <TabsContent value="vector" className="mt-4">
-                <div className="checker flex aspect-square items-center justify-center overflow-hidden rounded-lg border border-border">
+                <div className="checker flex aspect-square items-center justify-center overflow-auto rounded-lg border border-border">
                   {svg ? (
                     <div
-                      className="h-full w-full [&>svg]:h-full [&>svg]:w-full"
-                      dangerouslySetInnerHTML={{ __html: svg }}
-                    />
+                      className="flex h-full w-full shrink-0 items-center justify-center"
+                      style={{
+                        width: `${vectorZoom * 100}%`,
+                        height: `${vectorZoom * 100}%`,
+                      }}
+                    >
+                      <div
+                        className="h-full w-full [&>svg]:h-full [&>svg]:w-full"
+                        dangerouslySetInnerHTML={{ __html: svg }}
+                      />
+                    </div>
                   ) : (
                     <p className="px-8 text-center text-sm text-muted-foreground">
                       Your traced vector appears here.
                     </p>
                   )}
+                </div>
+                <div className="mt-3 flex items-center justify-center gap-1 rounded-md border border-border bg-background/60 p-1 sm:hidden">
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="h-8 w-8"
+                    title="Zoom out"
+                    aria-label="Zoom out"
+                    disabled={vectorZoom <= 0.5}
+                    onClick={() =>
+                      setVectorZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))
+                    }
+                  >
+                    <Minus className="h-4 w-4" />
+                  </Button>
+                  <span className="font-mono-token min-w-14 text-center text-xs text-muted-foreground">
+                    {zoomPercent}%
+                  </span>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="h-8 w-8"
+                    title="Zoom in"
+                    aria-label="Zoom in"
+                    disabled={vectorZoom >= 4}
+                    onClick={() => setVectorZoom((z) => Math.min(4, Number((z + 0.25).toFixed(2))))}
+                  >
+                    <Plus className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="h-8 w-8"
+                    title="Reset zoom"
+                    aria-label="Reset zoom"
+                    disabled={vectorZoom === 1}
+                    onClick={() => setVectorZoom(1)}
+                  >
+                    <Maximize2 className="h-4 w-4" />
+                  </Button>
                 </div>
               </TabsContent>
 
