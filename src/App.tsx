@@ -39,7 +39,16 @@ export function App() {
   const [autoPicking, setAutoPicking] = useState(false);
   const [scores, setScores] = useState<Partial<Record<Engine, SvgScore>>>({});
   const [vectorZoom, setVectorZoom] = useState(1);
+  const [isVectorDragging, setIsVectorDragging] = useState(false);
   const traceToken = useRef(0);
+  const vectorPreviewRef = useRef<HTMLDivElement | null>(null);
+  const vectorDragRef = useRef({
+    pointerId: -1,
+    x: 0,
+    y: 0,
+    scrollLeft: 0,
+    scrollTop: 0,
+  });
 
   const svg = results[engine];
   const setSvg = useCallback(
@@ -112,6 +121,47 @@ export function App() {
   const svgSize = useMemo(() => (svg ? `${(svg.length / 1024).toFixed(1)} KB` : "—"), [svg]);
   const pathCount = useMemo(() => (svg.match(/<path/g) ?? []).length, [svg]);
   const zoomPercent = Math.round(vectorZoom * 100);
+  const canDragVector = Boolean(svg && vectorZoom > 1);
+
+  const startVectorDrag = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      if (!canDragVector || event.button !== 0) return;
+      const preview = vectorPreviewRef.current;
+      if (!preview) return;
+      vectorDragRef.current = {
+        pointerId: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        scrollLeft: preview.scrollLeft,
+        scrollTop: preview.scrollTop,
+      };
+      preview.setPointerCapture(event.pointerId);
+      setIsVectorDragging(true);
+    },
+    [canDragVector],
+  );
+
+  const dragVector = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      if (!isVectorDragging || event.pointerId !== vectorDragRef.current.pointerId) return;
+      const preview = vectorPreviewRef.current;
+      if (!preview) return;
+      const dx = event.clientX - vectorDragRef.current.x;
+      const dy = event.clientY - vectorDragRef.current.y;
+      preview.scrollLeft = vectorDragRef.current.scrollLeft - dx;
+      preview.scrollTop = vectorDragRef.current.scrollTop - dy;
+    },
+    [isVectorDragging],
+  );
+
+  const stopVectorDrag = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    const preview = vectorPreviewRef.current;
+    if (preview?.hasPointerCapture(event.pointerId)) {
+      preview.releasePointerCapture(event.pointerId);
+    }
+    setIsVectorDragging(false);
+    vectorDragRef.current.pointerId = -1;
+  }, []);
 
   function download() {
     const blob = new Blob([svg], { type: "image/svg+xml" });
@@ -215,10 +265,24 @@ export function App() {
               </div>
 
               <TabsContent value="vector" className="mt-4">
-                <div className="checker flex aspect-square items-center justify-center overflow-auto rounded-lg border border-border">
+                <div
+                  ref={vectorPreviewRef}
+                  className={`checker flex aspect-square items-center justify-center overflow-auto rounded-lg border border-border ${
+                    canDragVector
+                      ? isVectorDragging
+                        ? "cursor-grabbing select-none"
+                        : "cursor-grab"
+                      : ""
+                  }`}
+                  onPointerDown={startVectorDrag}
+                  onPointerMove={dragVector}
+                  onPointerUp={stopVectorDrag}
+                  onPointerCancel={stopVectorDrag}
+                  onLostPointerCapture={() => setIsVectorDragging(false)}
+                >
                   {svg ? (
                     <div
-                      className="flex h-full w-full shrink-0 items-center justify-center"
+                      className="flex h-full w-full shrink-0 items-center justify-center touch-none"
                       style={{
                         width: `${vectorZoom * 100}%`,
                         height: `${vectorZoom * 100}%`,
