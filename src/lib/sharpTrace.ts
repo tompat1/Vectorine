@@ -1,6 +1,6 @@
 /**
  * Sharp trace engine — a from-scratch raster→vector tracer built for clean output on
- * flat art, logos and AI images.
+ * flat art, logos and generated images.
  *
  * Pipeline: k-means color quantization → majority despeckle → connected components →
  * exact boundary extraction (crack following, holes included) → Douglas-Peucker

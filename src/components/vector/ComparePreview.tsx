@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
 import type { SvgScore } from "@/lib/scoreSvg";
 
-export type CompareEngine = "sharp" | "ai" | "classic";
+export type CompareEngine = "sharp" | "classic";
 
 const ENGINE_LABELS: Record<CompareEngine, string> = {
   sharp: "Sharp trace",
-  ai: "AI vector",
   classic: "Classic",
 };
 

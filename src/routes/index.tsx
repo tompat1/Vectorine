@@ -10,10 +10,7 @@ import { TracePresets } from "@/components/vector/TracePresets";
 import { UploadPanel } from "@/components/vector/UploadPanel";
 import { ComparePreview } from "@/components/vector/ComparePreview";
 
-import { ApiSettingsModal } from "@/components/ApiSettingsModal";
 import { SharpControls, SharpPresetPicker } from "@/components/vector/SharpControls";
-import { streamImage } from "@/lib/streamImage";
-import { aiVectorize } from "@/lib/aiVectorize";
 import {
   defaultSharpSettings,
   sharpTraceDataUrl,
@@ -22,28 +19,25 @@ import {
 import { defaultTraceSettings, traceToSvg, type TraceSettings } from "@/lib/vectorize";
 import { scoreSvg, type SvgScore } from "@/lib/scoreSvg";
 
-type Engine = "sharp" | "ai" | "classic";
+type Engine = "sharp" | "classic";
 
 const ENGINE_NAMES: Record<Engine, string> = {
   sharp: "Sharp trace",
-  ai: "AI vector",
   classic: "Classic",
 };
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Vectorine — AI Image to SVG Editor" },
+      { title: "Vectorine — Image to SVG Editor" },
       {
         name: "description",
-        content:
-          "Describe an image, generate it with AI, then trace it into clean editable SVG vectors you can tune and download.",
+        content: "Upload an image and trace it into clean editable SVG vectors you can tune and download.",
       },
-      { property: "og:title", content: "Vectorine — AI Image to SVG Editor" },
+      { property: "og:title", content: "Vectorine — Image to SVG Editor" },
       {
         property: "og:description",
-        content:
-          "Generate an image from a prompt and instantly convert it into an editable, downloadable SVG.",
+        content: "Convert an image into an editable, downloadable SVG.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -52,24 +46,14 @@ export const Route = createFileRoute("/")({
   component: Index,
 });
 
-const PRESETS = [
-  "A minimal fox head logo, bold flat shapes, three colors",
-  "Retro sun and mountain badge, thick outlines, poster style",
-  "Geometric hummingbird icon, flat vector, high contrast",
-];
-
 function Index() {
-  const [prompt, setPrompt] = useState<string>(PRESETS[0] ?? "");
   const [raster, setRaster] = useState<string | null>(null);
   const [uploadName, setUploadName] = useState<string | null>(null);
   const [isFinalFrame, setIsFinalFrame] = useState(false);
 
-  const [generating, setGenerating] = useState(false);
   const [tracing, setTracing] = useState(false);
-  const [aiBusy, setAiBusy] = useState(false);
   const [results, setResults] = useState<Record<Engine, string>>({
     sharp: "",
-    ai: "",
     classic: "",
   });
   const [settings, setSettings] = useState<TraceSettings>(defaultTraceSettings);
@@ -88,7 +72,6 @@ function Index() {
 
   const runTrace = useCallback(
     async (source: string, mode: Engine, classic: TraceSettings, sharpCfg: SharpSettings) => {
-      if (mode === "ai") return;
       const token = ++traceToken.current;
       setTracing(true);
       try {
@@ -113,32 +96,7 @@ function Index() {
     return () => clearTimeout(id);
   }, [raster, isFinalFrame, engine, settings, sharp, runTrace]);
 
-  const runAiVector = useCallback(async () => {
-    if (!raster || aiBusy) return;
-    setAiBusy(true);
-    const pending = toast.loading("Redrawing as vector with AI…");
-    try {
-      const out = await aiVectorize(raster, prompt.trim() || undefined);
-      setResults((prev) => ({ ...prev, ai: out }));
-      toast.success("AI vector ready", { id: pending });
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "AI vectorize failed", { id: pending });
-    } finally {
-      setAiBusy(false);
-    }
-  }, [raster, aiBusy, prompt]);
-
-  // Selecting the AI engine kicks off a redraw automatically when we have none yet.
-  useEffect(() => {
-    if (engine !== "ai" || !raster || !isFinalFrame || results.ai || aiBusy) return;
-    void runAiVector();
-  }, [engine, raster, isFinalFrame, results.ai, aiBusy, runAiVector]);
-
-  /**
-   * Traces with every non-AI engine, scores each result against the source
-   * bitmap and switches to the winner. An existing AI result joins the contest
-   * but is never generated here (that costs a model call).
-   */
+  // Traces with every engine, scores each result against the source bitmap and switches to the winner.
   async function autoPick() {
     if (!raster || !isFinalFrame || autoPicking) return;
     setAutoPicking(true);
@@ -152,7 +110,6 @@ function Index() {
         ["sharp", sharpSvg],
         ["classic", classicSvg],
       ];
-      if (results.ai) candidates.push(["ai", results.ai]);
 
       setResults((prev) => ({ ...prev, sharp: sharpSvg, classic: classicSvg }));
 
@@ -172,28 +129,6 @@ function Index() {
       toast.error(err instanceof Error ? err.message : "Auto-pick failed");
     } finally {
       setAutoPicking(false);
-    }
-  }
-
-
-
-  async function generate() {
-    if (!prompt.trim() || generating) return;
-    setGenerating(true);
-    setResults({ sharp: "", ai: "", classic: "" });
-    setRaster(null);
-    setIsFinalFrame(false);
-    setUploadName(null);
-
-    try {
-      await streamImage("/api/generate-image", prompt.trim(), (dataUrl, isFinal) => {
-        setRaster(dataUrl);
-        if (isFinal) setIsFinalFrame(true);
-      });
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Image generation failed");
-    } finally {
-      setGenerating(false);
     }
   }
 
@@ -226,15 +161,13 @@ function Index() {
             <span className="font-mono-token hidden text-xs text-muted-foreground sm:block">
               paths {pathCount} · {svgSize}
             </span>
-            <ApiSettingsModal />
           </div>
         </div>
       </header>
 
       <main className="mx-auto max-w-7xl px-6 py-10">
         <h1 className="max-w-3xl text-4xl font-bold leading-[1.05] sm:text-5xl">
-          Describe it, generate it,{" "}
-          <span className="text-primary">trace it into clean vectors.</span>
+          Upload an image, <span className="text-primary">trace it into clean vectors.</span>
         </h1>
         <p className="mt-4 max-w-xl text-sm text-muted-foreground">
           Every shape becomes a real SVG path — tune the tracer, edit the markup, download the file.
@@ -251,11 +184,7 @@ function Index() {
                   <TabsTrigger value="code">SVG code</TabsTrigger>
                 </TabsList>
                 <div className="flex items-center gap-2">
-                  {(tracing || aiBusy) && (
-                    <span className="text-xs text-muted-foreground">
-                      {aiBusy ? "AI redrawing…" : "tracing…"}
-                    </span>
-                  )}
+                  {tracing && <span className="text-xs text-muted-foreground">tracing…</span>}
                   <Button size="sm" variant="secondary" disabled={!svg} onClick={download}>
                     Download SVG
                   </Button>
@@ -271,11 +200,7 @@ function Index() {
                     />
                   ) : (
                     <p className="px-8 text-center text-sm text-muted-foreground">
-                      {generating
-                        ? "Generating your image…"
-                        : aiBusy
-                          ? "The AI illustrator is redrawing your image…"
-                          : "Your traced vector appears here."}
+                      Your traced vector appears here.
                     </p>
                   )}
                 </div>
@@ -284,12 +209,10 @@ function Index() {
               <TabsContent value="compare" className="mt-4">
                 <ComparePreview
                   raster={raster}
-                  rasterAlt={
-                    uploadName ? `Uploaded source image ${uploadName}` : "AI generated source image"
-                  }
+                  rasterAlt={uploadName ? `Uploaded source image ${uploadName}` : "Source image"}
                   results={results}
                   engine={engine}
-                  busy={tracing || aiBusy || autoPicking}
+                  busy={tracing || autoPicking}
                   onSelectEngine={setEngine}
                   scores={scores}
                   autoPicking={autoPicking}
@@ -306,7 +229,7 @@ function Index() {
                   {raster ? (
                     <img
                       src={raster}
-                      alt={uploadName ? `Uploaded source image ${uploadName}` : "AI generated source image"}
+                      alt={uploadName ? `Uploaded source image ${uploadName}` : "Source image"}
                       className={
                         isFinalFrame
                           ? "h-full w-full object-contain blur-0 transition-[filter] duration-500"
@@ -333,49 +256,19 @@ function Index() {
 
           <aside className="space-y-6">
             <section className="panel p-5">
-              <Tabs defaultValue="prompt">
-                <TabsList>
-                  <TabsTrigger value="prompt">Prompt</TabsTrigger>
-                  <TabsTrigger value="upload">Upload</TabsTrigger>
-                </TabsList>
-
-                <TabsContent value="prompt" className="mt-4">
-                  <Textarea
-                    value={prompt}
-                    onChange={(e) => setPrompt(e.target.value)}
-                    rows={4}
-                    className="resize-none text-sm"
-                    placeholder="A minimal mountain badge, flat shapes…"
-                  />
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {PRESETS.map((p) => (
-                      <button
-                        key={p}
-                        onClick={() => setPrompt(p)}
-                        className="rounded-full border border-border px-3 py-1 text-xs text-muted-foreground transition-colors hover:border-primary hover:text-primary"
-                      >
-                        {p.split(",")[0]}
-                      </button>
-                    ))}
-                  </div>
-                  <Button className="mt-4 w-full" onClick={generate} disabled={generating}>
-                    {generating ? "Generating…" : "Generate & vectorize"}
-                  </Button>
-                </TabsContent>
-
-                <TabsContent value="upload" className="mt-4">
-                  <UploadPanel
-                    fileName={uploadName}
-                    onError={(m) => toast.error(m)}
-                    onImage={(dataUrl, name) => {
-                      setUploadName(name);
-                      setSvg("");
-                      setRaster(dataUrl);
-                      setIsFinalFrame(true);
-                    }}
-                  />
-                </TabsContent>
-              </Tabs>
+              <h2 className="mb-3 text-sm font-semibold">Source Image</h2>
+              <UploadPanel
+                fileName={uploadName}
+                onError={(m) => toast.error(m)}
+                onImage={(dataUrl, name) => {
+                  setUploadName(name);
+                  setResults({ sharp: "", classic: "" });
+                  setSvg("");
+                  setRaster(dataUrl);
+                  setIsFinalFrame(true);
+                  setScores({});
+                }}
+              />
             </section>
 
 
@@ -394,11 +287,10 @@ function Index() {
                 </button>
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 {(
                   [
                     ["sharp", "Sharp trace", "Curve tracer built for clean flat shapes"],
-                    ["ai", "AI vector", "A model redraws the image as hand-made SVG"],
                     ["classic", "Classic", "Original pixel tracer"],
                   ] as [Engine, string, string][]
                 ).map(([id, label, hint]) => (
@@ -439,21 +331,7 @@ function Index() {
               </p>
 
 
-              {engine === "ai" ? (
-                <div className="mt-4 space-y-3">
-                  <p className="text-xs text-muted-foreground">
-                    Sends the source image to an AI illustrator that redraws it with a handful of
-                    smooth, editable shapes — best for logos, icons and simple scenes.
-                  </p>
-                  <Button
-                    className="w-full"
-                    onClick={() => void runAiVector()}
-                    disabled={!raster || !isFinalFrame || aiBusy}
-                  >
-                    {aiBusy ? "Redrawing…" : results.ai ? "Redraw with AI" : "Vectorize with AI"}
-                  </Button>
-                </div>
-              ) : engine === "sharp" ? (
+              {engine === "sharp" ? (
                 <div className="mt-5 space-y-5">
                   <SharpPresetPicker
                     activeId={presetId}
