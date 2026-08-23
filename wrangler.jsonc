@@ -1,6 +1,13 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "vectorine",
+  "main": "dist/server/server.js",
   "compatibility_date": "2026-08-23",
-  "pages_build_output_dir": "dist/client"
+  "assets": {
+    "directory": "dist/client",
+    "binding": "STATIC_ASSETS"
+  },
+  "observability": {
+    "enabled": true
+  }
 }
