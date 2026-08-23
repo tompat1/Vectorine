@@ -241,6 +241,20 @@ export function App() {
                   setScores({});
                 }}
               />
+              <div className="mt-4 rounded-md border border-border bg-muted/20 p-3 text-xs leading-relaxed text-muted-foreground">
+                <p className="font-medium text-foreground">Source quality matters</p>
+                <p className="mt-1">
+                  Vector tracing can only follow detail that exists in the pixels. For fine lines,
+                  lettering, small icons, or texture, start with a large, sharp image. Around
+                  1000-2000 px on the shortest side gives the tracer enough information to separate
+                  edges cleanly.
+                </p>
+                <p className="mt-2">
+                  Tiny or blurry images still trace, but small details may merge, wobble, or
+                  disappear. If that happens, upload a higher-resolution source or simplify the
+                  image before tracing.
+                </p>
+              </div>
             </section>
 
             <section className="panel p-5">
