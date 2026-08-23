@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Maximize2, Minus, Plus } from "lucide-react";
+import { Minus, Plus, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
 import { Button } from "@/components/ui/button";
@@ -255,7 +255,7 @@ export function App() {
                       disabled={vectorZoom === 1}
                       onClick={() => setVectorZoom(1)}
                     >
-                      <Maximize2 className="h-4 w-4" />
+                      <RotateCcw className="h-4 w-4" />
                     </Button>
                   </div>
                   <Button size="sm" variant="secondary" disabled={!svg} onClick={download}>
@@ -339,7 +339,7 @@ export function App() {
                     disabled={vectorZoom === 1}
                     onClick={() => setVectorZoom(1)}
                   >
-                    <Maximize2 className="h-4 w-4" />
+                    <RotateCcw className="h-4 w-4" />
                   </Button>
                 </div>
               </TabsContent>
