@@ -70,7 +70,8 @@ export function SharpPresetPicker({
         })}
       </div>
       <p className="text-xs text-muted-foreground">
-        {sharpPresets.find((p) => p.id === activeId)?.hint ?? "Pick a starting point, then fine-tune."}
+        {sharpPresets.find((p) => p.id === activeId)?.hint ??
+          "Pick a starting point, then fine-tune."}
       </p>
     </div>
   );

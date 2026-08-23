@@ -33,7 +33,8 @@ export function TracePresets({
         })}
       </div>
       <p className="text-xs text-muted-foreground">
-        {tracePresets.find((p) => p.id === activeId)?.hint ?? "Pick a starting point, then fine-tune."}
+        {tracePresets.find((p) => p.id === activeId)?.hint ??
+          "Pick a starting point, then fine-tune."}
       </p>
     </div>
   );

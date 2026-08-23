@@ -58,7 +58,6 @@ export async function loadImageData(dataUrl: string, working = 1024): Promise<Im
   return ctx.getImageData(0, 0, w, h);
 }
 
-
 /* -------------------------------------------------------------- quantizing */
 
 function samplePixels(data: Uint8ClampedArray, max = 20000): RGB[] {
@@ -347,7 +346,6 @@ function densify(loop: Pt[]): Pt[] {
 
 /* ------------------------------------------------- simplify + curve fitting */
 
-
 function rdp(points: Pt[], eps: number): Pt[] {
   if (points.length < 3) return points;
   let index = -1;
@@ -507,7 +505,15 @@ function components(labels: Uint8Array, w: number, h: number): Comp[] {
         stack.push(nb);
       }
     }
-    comps.push({ label, pixels: Int32Array.from(collected), area: collected.length, x0, y0, x1, y1 });
+    comps.push({
+      label,
+      pixels: Int32Array.from(collected),
+      area: collected.length,
+      x0,
+      y0,
+      x1,
+      y1,
+    });
   }
   return comps;
 }
@@ -609,11 +615,7 @@ export function sharpTrace(imageData: ImageData, s: SharpSettings): string {
   for (const comp of kept) {
     for (const idx of comp.pixels) member[idx] = 1;
     const inside = (x: number, y: number) =>
-      x >= comp.x0 &&
-      y >= comp.y0 &&
-      x <= comp.x1 &&
-      y <= comp.y1 &&
-      member[y * w + x] === 1;
+      x >= comp.x0 && y >= comp.y0 && x <= comp.x1 && y <= comp.y1 && member[y * w + x] === 1;
     // only scan the component's bounding box (+1 crack margin)
     const bw = comp.x1 - comp.x0 + 2;
     const bh = comp.y1 - comp.y0 + 2;
@@ -644,9 +646,11 @@ export function sharpTrace(imageData: ImageData, s: SharpSettings): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" shape-rendering="geometricPrecision">${paths.join("")}</svg>`;
 }
 
-
 function rgbHex(r: number, g: number, b: number): string {
-  const hx = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
+  const hx = (n: number) =>
+    Math.max(0, Math.min(255, Math.round(n)))
+      .toString(16)
+      .padStart(2, "0");
   return `#${hx(r)}${hx(g)}${hx(b)}`;
 }
 
@@ -668,7 +672,15 @@ export const sharpPresets: SharpPreset[] = [
     id: "bw",
     label: "Black & white",
     hint: "Two-tone silhouette, crisp edges",
-    settings: { ...defaultSharpSettings, colors: 2, posterize: true, minArea: 40, detail: 0.8, smooth: 0.85, corners: 0.85 },
+    settings: {
+      ...defaultSharpSettings,
+      colors: 2,
+      posterize: true,
+      minArea: 40,
+      detail: 0.8,
+      smooth: 0.85,
+      corners: 0.85,
+    },
   },
   {
     id: "lineart",
@@ -695,12 +707,26 @@ export const sharpPresets: SharpPreset[] = [
     id: "poster",
     label: "Poster",
     hint: "Bold chunky shapes, few colors",
-    settings: { ...defaultSharpSettings, colors: 4, minArea: 90, detail: 1.8, despeckle: 3, corners: 0.5 },
+    settings: {
+      ...defaultSharpSettings,
+      colors: 4,
+      minArea: 90,
+      detail: 1.8,
+      despeckle: 3,
+      corners: 0.5,
+    },
   },
   {
     id: "detailed",
     label: "Detailed",
     hint: "Rich palette, keeps small shapes",
-    settings: { ...defaultSharpSettings, colors: 16, detail: 0.55, minArea: 12, despeckle: 1, corners: 0.75 },
+    settings: {
+      ...defaultSharpSettings,
+      colors: 16,
+      detail: 0.55,
+      minArea: 12,
+      despeckle: 1,
+      corners: 0.75,
+    },
   },
 ];

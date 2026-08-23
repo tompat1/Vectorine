@@ -1,13 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "vectorine",
-  "main": "dist/server/server.js",
+  "name": "dream-to-vector",
   "compatibility_date": "2026-08-23",
-  "assets": {
-    "directory": "dist/client",
-    "binding": "STATIC_ASSETS"
-  },
-  "observability": {
-    "enabled": true
-  }
+  "pages_build_output_dir": "dist",
 }

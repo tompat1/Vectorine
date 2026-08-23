@@ -1,4 +1,3 @@
-import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
@@ -11,11 +10,7 @@ import { UploadPanel } from "@/components/vector/UploadPanel";
 import { ComparePreview } from "@/components/vector/ComparePreview";
 
 import { SharpControls, SharpPresetPicker } from "@/components/vector/SharpControls";
-import {
-  defaultSharpSettings,
-  sharpTraceDataUrl,
-  type SharpSettings,
-} from "@/lib/sharpTrace";
+import { defaultSharpSettings, sharpTraceDataUrl, type SharpSettings } from "@/lib/sharpTrace";
 import { defaultTraceSettings, traceToSvg, type TraceSettings } from "@/lib/vectorize";
 import { scoreSvg, type SvgScore } from "@/lib/scoreSvg";
 
@@ -26,27 +21,7 @@ const ENGINE_NAMES: Record<Engine, string> = {
   classic: "Classic",
 };
 
-export const Route = createFileRoute("/")({
-  head: () => ({
-    meta: [
-      { title: "Vectorine — Image to SVG Editor" },
-      {
-        name: "description",
-        content: "Upload an image and trace it into clean editable SVG vectors you can tune and download.",
-      },
-      { property: "og:title", content: "Vectorine — Image to SVG Editor" },
-      {
-        property: "og:description",
-        content: "Convert an image into an editable, downloadable SVG.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
-  component: Index,
-});
-
-function Index() {
+export function App() {
   const [raster, setRaster] = useState<string | null>(null);
   const [uploadName, setUploadName] = useState<string | null>(null);
   const [isFinalFrame, setIsFinalFrame] = useState(false);
@@ -219,10 +194,7 @@ function Index() {
                   onAutoPick={autoPick}
                   canAutoPick={Boolean(raster && isFinalFrame)}
                 />
-
               </TabsContent>
-
-
 
               <TabsContent value="raster" className="mt-4">
                 <div className="checker flex aspect-square items-center justify-center overflow-hidden rounded-lg border border-border">
@@ -271,7 +243,6 @@ function Index() {
               />
             </section>
 
-
             <section className="panel p-5">
               <div className="mb-3 flex items-center justify-between">
                 <h2 className="text-sm font-semibold">Engine</h2>
@@ -299,10 +270,11 @@ function Index() {
                     type="button"
                     title={hint}
                     onClick={() => setEngine(id)}
-                    className={`rounded-md border px-2 py-2 text-xs transition-colors ${engine === id
-                      ? "border-primary bg-primary/10 text-primary"
-                      : "border-border text-muted-foreground hover:border-primary/60 hover:text-foreground"
-                      }`}
+                    className={`rounded-md border px-2 py-2 text-xs transition-colors ${
+                      engine === id
+                        ? "border-primary bg-primary/10 text-primary"
+                        : "border-border text-muted-foreground hover:border-primary/60 hover:text-foreground"
+                    }`}
                   >
                     {label}
                   </button>
@@ -329,7 +301,6 @@ function Index() {
                 Traces with every engine, scores each result against the source image (fidelity plus
                 path/file compactness) and switches to the winner.
               </p>
-
 
               {engine === "sharp" ? (
                 <div className="mt-5 space-y-5">
@@ -371,7 +342,6 @@ function Index() {
                 </div>
               )}
             </section>
-
           </aside>
         </div>
       </main>

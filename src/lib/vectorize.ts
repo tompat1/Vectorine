@@ -103,7 +103,6 @@ export const tracePresets: TracePreset[] = [
   },
 ];
 
-
 /**
  * Rasterize a data URL into ImageData. The image is first downscaled hard (which
  * averages away AI grain/noise) and then drawn back up to the working size, so the
@@ -142,7 +141,6 @@ async function toImageData(dataUrl: string, working = 512, denoise = 200): Promi
   return ctx.getImageData(0, 0, w, h);
 }
 
-
 function desaturate(imageData: ImageData): ImageData {
   const d = imageData.data;
   for (let i = 0; i < d.length; i += 4) {
@@ -167,4 +165,3 @@ export async function traceToSvg(dataUrl: string, settings: TraceSettings): Prom
   });
   return svg as string;
 }
-
