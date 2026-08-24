@@ -122,12 +122,24 @@ export function App() {
   const pathCount = useMemo(() => (svg.match(/<path/g) ?? []).length, [svg]);
   const zoomPercent = Math.round(vectorZoom * 100);
   const canDragVector = Boolean(svg && vectorZoom > 1);
+  const zoomSurfaceSize = `${Math.max(vectorZoom, 1) * 100}%`;
+
+  useEffect(() => {
+    const preview = vectorPreviewRef.current;
+    if (!preview || !svg) return;
+
+    requestAnimationFrame(() => {
+      preview.scrollLeft = (preview.scrollWidth - preview.clientWidth) / 2;
+      preview.scrollTop = (preview.scrollHeight - preview.clientHeight) / 2;
+    });
+  }, [svg, vectorZoom]);
 
   const startVectorDrag = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
       if (!canDragVector || event.button !== 0) return;
       const preview = vectorPreviewRef.current;
       if (!preview) return;
+      event.preventDefault();
       vectorDragRef.current = {
         pointerId: event.pointerId,
         x: event.clientX,
@@ -267,7 +279,7 @@ export function App() {
               <TabsContent value="vector" className="mt-4">
                 <div
                   ref={vectorPreviewRef}
-                  className={`checker flex aspect-square items-center justify-center overflow-auto rounded-lg border border-border ${
+                  className={`checker aspect-square overflow-auto rounded-lg border border-border ${
                     canDragVector
                       ? isVectorDragging
                         ? "cursor-grabbing select-none"
@@ -282,14 +294,26 @@ export function App() {
                 >
                   {svg ? (
                     <div
-                      className="flex h-full w-full shrink-0 items-center justify-center touch-none"
+                      className="relative h-full w-full shrink-0 touch-none"
                       style={{
-                        width: `${vectorZoom * 100}%`,
-                        height: `${vectorZoom * 100}%`,
+                        width: zoomSurfaceSize,
+                        height: zoomSurfaceSize,
                       }}
                     >
                       <div
                         className="h-full w-full [&>svg]:h-full [&>svg]:w-full"
+                        style={
+                          vectorZoom < 1
+                            ? {
+                                position: "absolute",
+                                left: "50%",
+                                top: "50%",
+                                width: `${vectorZoom * 100}%`,
+                                height: `${vectorZoom * 100}%`,
+                                transform: "translate(-50%, -50%)",
+                              }
+                            : undefined
+                        }
                         dangerouslySetInnerHTML={{ __html: svg }}
                       />
                     </div>
